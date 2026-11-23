@@ -1,5 +1,5 @@
 import { Redirect, router } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { ScreenSurface } from '../../src/components/ui/screen-surface';
 import { RecordingControls } from '../../src/components/recording-live/recording-controls';
@@ -30,15 +30,16 @@ export default function RecordingLiveScreen() {
   const translations = useRecordingStore((s) => s.translations);
   const partial = useRecordingStore((s) => s.partial);
   const pausedBy = useRecordingStore((s) => s.pausedBy);
-  const volume = useRecordingStore((s) => s.volume);
   const quality = useRecordingStore((s) => s.quality);
   const sync = useRecordingStore((s) => s.sync);
   const problem = useRecordingStore((s) => s.problem);
   const endedMeetingId = useRecordingStore((s) => s.endedMeetingId);
-  const elapsed = useElapsedClock();
   const { run, busy, error } = useRecordingActions();
   // "Thử lại" translates the line again on the device (Phase 21).
   const translationRetry = useRetrySegmentTranslation(async (seq) => (await getRecordingRuntime()).session.retryTranslation(seq));
+  // `retry` is stable; an inline arrow here would re-render the whole transcript list on every render.
+  const retryTranslation = translationRetry.retry;
+  const onRetryTranslation = useCallback((seq: number) => void retryTranslation(seq), [retryTranslation]);
   const translating = Object.values(translations).some((t) => t.status === 'pending');
   // Once we have moved on to screen 07, the store is idle — that must not ALSO redirect Home.
   const movedOn = useRef(false);
@@ -64,7 +65,7 @@ export default function RecordingLiveScreen() {
   const paused = phase === 'paused';
   return (
     <ScreenSurface style={styles.screen}>
-      <RecordingStatusBar elapsed={elapsed} onClose={leave} paused={paused || phase === 'ending'} />
+      <ClockedStatusBar onClose={leave} paused={paused || phase === 'ending'} />
       <SyncIndicator online={sync.online} pending={sync.pending} />
       {problem || error ? (
         <View style={styles.problem} testID="recording-problem">
@@ -82,7 +83,7 @@ export default function RecordingLiveScreen() {
       ) : (
         <>
           <View style={styles.waveformWrap}>
-            <Waveform level={quality === 'high' && !paused ? volume : null} testID="recording-waveform" />
+            <Waveform active={quality === 'high' && !paused} testID="recording-waveform" />
           </View>
           <RecordingControls
             busy={busy}
@@ -96,7 +97,7 @@ export default function RecordingLiveScreen() {
       <View style={styles.divider} />
       <LiveTranscriptList
         lines={lines}
-        onRetryTranslation={(seq) => void translationRetry.retry(seq)}
+        onRetryTranslation={onRetryTranslation}
         partial={partial}
         retryingTranslations={translationRetry.retrying}
         translationErrors={translationRetry.errors}
@@ -104,6 +105,12 @@ export default function RecordingLiveScreen() {
       />
     </ScreenSurface>
   );
+}
+
+/** The status bar with its own once-a-second clock, so the tick re-renders only this row, not the screen. */
+function ClockedStatusBar(props: { paused: boolean; onClose: () => void }) {
+  const elapsed = useElapsedClock();
+  return <RecordingStatusBar elapsed={elapsed} {...props} />;
 }
 
 const styles = StyleSheet.create({

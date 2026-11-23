@@ -3,6 +3,7 @@ import { createPcmConverter, pcmVolume } from './server-stream-stt-pcm';
 import { STREAM_FAILED, type ServerStreamSttDeps, type StreamChannelEvents } from './server-stream-stt-ports';
 import { ServerSttError } from './server-stt-ports';
 import { createUplink } from './server-stream-stt-uplink';
+import { createVoiceGate, type AudioSink } from './server-stream-stt-voice-gate';
 import type { SttEngine, SttHandlers, SttStartOptions } from './stt-engine';
 
 /**
@@ -35,6 +36,8 @@ export function createServerStreamSttEngine(deps: ServerStreamSttDeps): SttEngin
   let lastMeterAt = 0;
   let convert = createPcmConverter();
   const uplink = createUplink((frame) => deps.channel.send(frame), frameMs, deps.maxBacklogMs ?? 4000);
+  /** Where converted audio goes: straight to the uplink, or through voice activity detection when enabled. */
+  let sink: AudioSink = uplink;
 
   const emit = (fn: (h: SttHandlers) => void) => subscribers.forEach(fn);
   const live = (e: number) => e === epoch && (state === 'recording' || state === 'starting');
@@ -81,7 +84,7 @@ export function createServerStreamSttEngine(deps: ServerStreamSttDeps): SttEngin
       lastMeterAt = deps.now();
       emit((h) => h.onVolume(pcmVolume(samples)));
     }
-    uplink.push(samples);
+    sink.push(samples);
   }
 
   /** The connection dropped mid-recording: reopen it (owner re-verified each time), replaying the backlog. */
@@ -170,6 +173,9 @@ export function createServerStreamSttEngine(deps: ServerStreamSttDeps): SttEngin
       droppedWhileStarting = false;
       options = opts;
       convert = createPcmConverter();
+      sink = deps.vad
+        ? createVoiceGate({ vad: deps.vad(), uplink, preRollMs: deps.preRollMs ?? 300, onPause: () => deps.channel.idle() })
+        : uplink;
       void run(epoch, opts);
     },
 

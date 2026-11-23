@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, View, type FlatList as FlatListType } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TranscriptSegmentItem } from '@meetio/shared';
 import { TranscriptSegmentRow } from './transcript-segment-row';
@@ -23,7 +24,6 @@ import { useFetchAllPagesForSearch } from '../../hooks/use-fetch-all-pages-for-s
 import { useScrollToInitialSeq } from '../../hooks/use-scroll-to-initial-seq';
 import { getErrorMessage } from '../../api/error-messages';
 import { readLastReadSeq, writeLastReadSeq } from '../../storage/transcript-read-position';
-import { createScrollToIndexFallback } from '../../utils/scroll-to-index-fallback';
 import { colors } from '../../theme/colors';
 
 export interface RealTranscriptScreenProps {
@@ -43,9 +43,9 @@ function matchesQuery(segment: TranscriptSegmentItem, query: string, viewMode: T
 
 /**
  * Screen 09, wired to the real, paged transcript (US-23/24). Segments arrive
- * `SEGMENTS_PAGE_SIZE` (200) at a time via `next_from_seq`; `FlatList` only
- * mounts the rows near the viewport, so a ~3600-segment 2h meeting stays
- * smooth without holding every row's view tree at once.
+ * `SEGMENTS_PAGE_SIZE` (200) at a time via `next_from_seq`; `FlashList` keeps
+ * only the rows near the viewport and recycles their views as the user scrolls,
+ * so a ~3600-segment 2h meeting stays smooth without a view tree per row.
  *
  * A meeting recorded with translation (Phase 09) gets a Gốc / Dịch / Song song switch, and a
  * "Dịch" (on the device) on every segment that has no translation — one that failed while
@@ -59,7 +59,7 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
   const [query, setQuery] = useState('');
   const [lastReadSeq, setLastReadSeq] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<TranscriptViewMode>('both');
-  const listRef = useRef<FlatListType<TranscriptSegmentItem>>(null);
+  const listRef = useRef<FlashListRef<TranscriptSegmentItem>>(null);
 
   const segmentsQuery = useInfiniteSegmentsQuery(meetingId, initialSeq ?? null);
   const updateSegmentMutation = useUpdateSegmentMutation(meetingId);
@@ -86,6 +86,12 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
   const translationEnabled = Boolean(meeting.data?.translate_to) || segments.some((segment) => segment.translated_text);
 
   useScrollToInitialSeq(segments, initialSeq, listRef);
+
+  // Stable unless a row's look changed: a new object every render makes the list re-render every cell.
+  const extraData = useMemo(
+    () => ({ viewMode, translationEnabled, retrying: translationRetry.retrying, errors: translationRetry.errors }),
+    [viewMode, translationEnabled, translationRetry.retrying, translationRetry.errors],
+  );
 
   const trimmedQuery = query.trim();
   const filteredSegments = useMemo(
@@ -123,6 +129,9 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
   }
 
   function handleLoadMore() {
+    // While a search with no match is paging through the transcript, that hook owns fetching — FlashList
+    // also reports "end reached" for the empty result list, and a second fetchNextPage would cancel and repeat the first.
+    if (isSearchingAllPages) return;
     if (segmentsQuery.hasNextPage && !segmentsQuery.isFetchingNextPage) {
       segmentsQuery.fetchNextPage();
     }
@@ -156,8 +165,6 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
     }
   }
 
-  const handleScrollToIndexFailed = createScrollToIndexFallback(listRef);
-
   if (segmentsQuery.isPending) {
     return <LoadingState />;
   }
@@ -189,23 +196,19 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
         {isSearchingAllPages ? <TranscriptSearchingBanner /> : null}
       </View>
       <View style={styles.listWrap}>
-        <FlatList
+        <FlashList
           data={filteredSegments}
-          initialNumToRender={30}
           keyExtractor={(item) => item.id}
           ListEmptyComponent={
             isSearchingAllPages ? null : (
               <EmptyState description="Thử một từ khóa khác." title="Không tìm thấy kết quả phù hợp" />
             )
           }
-          maxToRenderPerBatch={30}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.5}
-          onScrollToIndexFailed={handleScrollToIndexFailed}
           onViewableItemsChanged={handleViewableItemsChanged}
           ref={listRef}
-          removeClippedSubviews
-          extraData={{ viewMode, translationEnabled, retrying: translationRetry.retrying, errors: translationRetry.errors }}
+          extraData={extraData}
           renderItem={({ item }) => (
             <TranscriptSegmentRow
               onRetryTranslation={() => void translationRetry.retry(item.seq)}
@@ -217,7 +220,6 @@ export function RealTranscriptScreen({ meetingId, onBack, initialSeq }: RealTran
               viewMode={viewMode}
             />
           )}
-          windowSize={10}
         />
       </View>
       <AudioPlayerBar />

@@ -1,183 +1,101 @@
+import { Profiler } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { View } from 'react-native';
-import { Waveform, BAR_COUNT, levelToRatio } from './waveform';
+import { Waveform, BAR_COUNT, FLAT_HISTORY, followInputLevel, levelToRatio, nextWaveHistory } from './waveform';
+import { resetRecordingStore, useRecordingStore } from '../../recording/recording.store';
+
+const QUIET = 0.08;
+
+describe('levelToRatio', () => {
+  it('maps -2 (silence) to the floor and 10 (loud) to full height', () => {
+    expect(levelToRatio(-2)).toBe(QUIET);
+    expect(levelToRatio(10)).toBe(1);
+    expect(levelToRatio(4)).toBeCloseTo(0.5, 1);
+  });
+
+  it('clamps out-of-range levels', () => {
+    expect(levelToRatio(-100)).toBe(QUIET);
+    expect(levelToRatio(100)).toBe(1);
+  });
+});
+
+describe('nextWaveHistory', () => {
+  it('drops the oldest bar and appends the new level on the right, keeping BAR_COUNT bars', () => {
+    const prev = Array.from({ length: BAR_COUNT }, (_, i) => i / 100);
+    const next = nextWaveHistory(prev, 10);
+    expect(next).toHaveLength(BAR_COUNT);
+    expect(next[0]).toBe(prev[1]);
+    expect(next[BAR_COUNT - 1]).toBe(1);
+  });
+
+  it('never mutates the previous history (the UI thread may still be reading it)', () => {
+    const prev = [...FLAT_HISTORY];
+    nextWaveHistory(prev, 10);
+    expect(prev).toEqual(FLAT_HISTORY);
+  });
+});
+
+describe('followInputLevel', () => {
+  beforeEach(() => resetRecordingStore());
+
+  it('pushes every new input level into the box, without React', () => {
+    const box = { value: FLAT_HISTORY };
+    const stop = followInputLevel(box);
+    act(() => useRecordingStore.setState({ volume: 10 }));
+    act(() => useRecordingStore.setState({ volume: -2 }));
+    expect(box.value[BAR_COUNT - 2]).toBe(1);
+    expect(box.value[BAR_COUNT - 1]).toBe(QUIET);
+    stop();
+  });
+
+  it('ignores store changes that are not a new level (same level, other fields)', () => {
+    const box = { value: FLAT_HISTORY };
+    const stop = followInputLevel(box);
+    act(() => useRecordingStore.setState({ volume: 10 }));
+    const after = box.value;
+    act(() => useRecordingStore.setState({ volume: 10 }));
+    act(() => useRecordingStore.setState({ partial: 'đang nói' }));
+    expect(box.value).toBe(after);
+    stop();
+  });
+
+  it('stops following once unsubscribed', () => {
+    const box = { value: FLAT_HISTORY };
+    followInputLevel(box)();
+    act(() => useRecordingStore.setState({ volume: 10 }));
+    expect(box.value).toBe(FLAT_HISTORY);
+  });
+});
 
 describe('Waveform', () => {
-  function render(props: Partial<Parameters<typeof Waveform>[0]> = {}) {
-    const merged = {
-      level: null,
-      testID: 'waveform',
-      ...props,
-    };
+  beforeEach(() => resetRecordingStore());
 
-    let renderer!: TestRenderer.ReactTestRenderer;
+  function render(active: boolean, onRender: () => void = () => undefined) {
+    let r!: TestRenderer.ReactTestRenderer;
     act(() => {
-      renderer = TestRenderer.create(<Waveform {...merged} />);
+      r = TestRenderer.create(
+        <Profiler id="waveform" onRender={onRender}>
+          <Waveform active={active} testID="waveform" />
+        </Profiler>,
+      );
     });
-
-    return renderer;
+    return r;
   }
 
-  describe('bar count and initialization', () => {
-    it('renders exactly BAR_COUNT bars', () => {
-      const renderer = render();
-      for (let index = 0; index < BAR_COUNT; index += 1) {
-        expect(renderer.root.findByProps({ testID: `waveform-bar-${index}` })).toBeTruthy();
-      }
-      expect(() => renderer.root.findByProps({ testID: `waveform-bar-${BAR_COUNT}` })).toThrow();
-    });
-
-    it('initializes all bars flat when level is null', () => {
-      const renderer = render({ level: null });
-      const bars = [];
-      for (let i = 0; i < BAR_COUNT; i++) {
-        const bar = renderer.root.findByProps({ testID: `waveform-bar-${i}` });
-        bars.push(bar);
-      }
-      expect(bars).toHaveLength(BAR_COUNT);
-    });
+  it('draws exactly BAR_COUNT bars, flat at first', () => {
+    const r = render(true);
+    for (let i = 0; i < BAR_COUNT; i += 1) {
+      // The view itself, not the WaveBar wrapper that also carries the testID.
+      const [bar] = r.root.findAll((n) => n.props.testID === `waveform-bar-${i}` && Array.isArray(n.props.style));
+      expect(bar.props.style).toContainEqual({ height: Math.max(4, 56 * QUIET) });
+    }
+    expect(r.root.findAllByProps({ testID: `waveform-bar-${BAR_COUNT}` })).toHaveLength(0);
   });
 
-  describe('level to height conversion', () => {
-    it('maps level -2 (silence) to ratio 0.08', () => {
-      const ratio = levelToRatio(-2);
-      expect(ratio).toBe(0.08);
-    });
-
-    it('maps level 10 (loud) to ratio 1.0', () => {
-      const ratio = levelToRatio(10);
-      expect(ratio).toBe(1);
-    });
-
-    it('maps level 4 to approximately 0.5', () => {
-      const ratio = levelToRatio(4);
-      expect(ratio).toBeCloseTo(0.5, 1);
-    });
-
-    it('clamps ratio to min 0.08', () => {
-      const ratio = levelToRatio(-100);
-      expect(ratio).toBe(0.08);
-    });
-
-    it('clamps ratio to max 1.0', () => {
-      const ratio = levelToRatio(100);
-      expect(ratio).toBe(1);
-    });
-
-    it('handles zero level', () => {
-      const ratio = levelToRatio(0);
-      expect(ratio).toBeGreaterThan(0.08);
-      expect(ratio).toBeLessThan(1);
-    });
-  });
-
-  describe('level updates', () => {
-    it('scrolls bars when level changes from null to a value', () => {
-      const renderer = render({ level: null });
-      const firstBarsAtStart = [];
-      for (let i = 0; i < BAR_COUNT; i++) {
-        const bar = renderer.root.findByProps({ testID: `waveform-bar-${i}` });
-        firstBarsAtStart.push(bar.props.style);
-      }
-
-      act(() => {
-        renderer.update(<Waveform level={5} testID="waveform" />);
-      });
-
-      // First bar should change; last bars should come from previous state
-      const firstBar = renderer.root.findByProps({ testID: `waveform-bar-0` });
-      expect(firstBar.props.style).toBeDefined();
-    });
-
-    it('does not update if level has not changed', () => {
-      const renderer = render({ level: 5 });
-      const initialBars = Array.from({ length: BAR_COUNT }, (_, i) =>
-        renderer.root.findByProps({ testID: `waveform-bar-${i}` }).props.style,
-      );
-
-      act(() => {
-        renderer.update(<Waveform level={5} testID="waveform" />);
-      });
-
-      const finalBars = Array.from({ length: BAR_COUNT }, (_, i) =>
-        renderer.root.findByProps({ testID: `waveform-bar-${i}` }).props.style,
-      );
-
-      expect(finalBars).toEqual(initialBars);
-    });
-
-    it('resets all bars to flat when level changes to null', () => {
-      const renderer = render({ level: 8 });
-
-      act(() => {
-        renderer.update(<Waveform level={null} testID="waveform" />);
-      });
-
-      for (let i = 0; i < BAR_COUNT; i++) {
-        const bar = renderer.root.findByProps({ testID: `waveform-bar-${i}` });
-        const style = bar.props.style as { height: number }[];
-        const height = style[1]?.height;
-        // All bars should be at minimum height
-        expect(height).toBeGreaterThan(0);
-      }
-    });
-  });
-
-  describe('bar styling', () => {
-    it('applies height based on level', () => {
-      const renderer = render({ level: 5 });
-      const bar = renderer.root.findByProps({ testID: `waveform-bar-0` });
-      const style = bar.props.style as { height: number }[];
-      const height = style[1]?.height;
-      expect(height).toBeGreaterThan(0);
-    });
-
-    it('respects custom height prop', () => {
-      const renderer = render({ level: 5, height: 100 });
-      const bar = renderer.root.findByProps({ testID: `waveform-bar-0` });
-      const style = bar.props.style as { height: number }[];
-      const height = style[1]?.height;
-      expect(height).toBeLessThanOrEqual(100);
-    });
-
-    it('uses default height of 56 when not specified', () => {
-      const renderer = render({ level: 5 });
-      const bar = renderer.root.findByProps({ testID: `waveform-bar-0` });
-      expect(bar).toBeDefined();
-    });
-  });
-
-  describe('sequence of level changes', () => {
-    it('scrolls bars correctly through multiple level updates', () => {
-      const renderer = render({ level: 0 });
-
-      for (let level = 1; level <= 5; level++) {
-        act(() => {
-          renderer.update(<Waveform level={level} testID="waveform" />);
-        });
-      }
-
-      // Should still have BAR_COUNT bars
-      for (let i = 0; i < BAR_COUNT; i++) {
-        expect(renderer.root.findByProps({ testID: `waveform-bar-${i}` })).toBeTruthy();
-      }
-    });
-  });
-
-  describe('accessibility and layout', () => {
-    it('renders the container with testID', () => {
-      const renderer = render({ testID: 'custom-waveform' });
-      const container = renderer.root.findByProps({ testID: 'custom-waveform' });
-      expect(container).toBeDefined();
-    });
-
-    it('renders without testID when not provided', () => {
-      let renderer!: TestRenderer.ReactTestRenderer;
-      act(() => {
-        renderer = TestRenderer.create(<Waveform level={null} />);
-      });
-      const bars = renderer.root.findAllByType(View);
-      expect(bars.length).toBeGreaterThan(0);
-    });
+  it('input level changes do not re-render the component (bars move on the UI thread)', () => {
+    const onRender = jest.fn();
+    render(true, onRender);
+    onRender.mockClear();
+    for (let i = 0; i < 10; i += 1) act(() => useRecordingStore.setState({ volume: i }));
+    expect(onRender).not.toHaveBeenCalled();
   });
 });

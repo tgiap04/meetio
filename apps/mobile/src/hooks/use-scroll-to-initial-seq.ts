@@ -1,9 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { FlatList } from 'react-native';
+import type { FlashListRef } from '@shopify/flash-list';
 import type { TranscriptSegmentItem } from '@meetio/shared';
 
 /**
- * Scrolls the transcript's `FlatList` to the segment matching `initialSeq`
+ * Scrolls the transcript list to the segment matching `initialSeq`
  * the moment it appears in `segments` (Search tab → transcript jump, US-22).
  * Jumps at most once per screen instance — after that, the user's own
  * scrolling and search take over.
@@ -11,7 +11,7 @@ import type { TranscriptSegmentItem } from '@meetio/shared';
 export function useScrollToInitialSeq(
   segments: TranscriptSegmentItem[],
   initialSeq: number | undefined,
-  listRef: RefObject<FlatList<TranscriptSegmentItem> | null>,
+  listRef: RefObject<Pick<FlashListRef<TranscriptSegmentItem>, 'scrollToIndex'> | null>,
 ): void {
   const hasJumpedRef = useRef(false);
 

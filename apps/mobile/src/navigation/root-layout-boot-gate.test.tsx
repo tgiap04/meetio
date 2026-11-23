@@ -49,11 +49,13 @@ jest.mock('../hooks/use-push-notifications-lifecycle', () => ({
 
 jest.mock('../query/query-client', () => ({
   queryClient: {},
+  queryPersistOptions: {},
   wireQueryClientToAppState: jest.fn(() => () => {}),
 }));
 
-jest.mock('@tanstack/react-query', () => ({
-  QueryClientProvider: ({ children }: { children: React.ReactNode }) => children,
+// The layout's provider keeps the cache offline (query-cache-persister.ts); here it only has to render its children.
+jest.mock('@tanstack/react-query-persist-client', () => ({
+  PersistQueryClientProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 import { useSessionStore } from '../store/session.store';

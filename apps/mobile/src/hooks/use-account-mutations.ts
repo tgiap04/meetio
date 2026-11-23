@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryCachePersister } from '../query/query-client';
 import type { DeleteMeRequest, UpdateMeRequest } from '@meetio/shared';
 import { deleteMe, recordConsent, updateMe } from '../api/users';
 import { clearTokens } from '../storage/secure-store';
@@ -36,6 +37,7 @@ export function useDeleteAccountMutation() {
       await clearTokens();
       useSessionStore.getState().clearTokens();
       queryClient.clear();
+      await queryCachePersister.removeClient().catch(() => undefined);
     },
   });
 }

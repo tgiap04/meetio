@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { Slot } from 'expo-router';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { queryClient, wireQueryClientToAppState } from '../src/query/query-client';
+import { queryClient, queryPersistOptions, wireQueryClientToAppState } from '../src/query/query-client';
 import { useHydrateSession } from '../src/hooks/use-hydrate-session';
 import { useHydratePreferences } from '../src/hooks/use-hydrate-preferences';
 import { useMinimumSplashDelay } from '../src/hooks/use-minimum-splash-delay';
@@ -40,9 +40,10 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <QueryClientProvider client={queryClient}>
+        {/* The library, meetings and transcripts already opened stay readable offline (query-cache-persister.ts). */}
+        <PersistQueryClientProvider client={queryClient} persistOptions={queryPersistOptions}>
           {isBooting ? <AppSplash /> : <Slot />}
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

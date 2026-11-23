@@ -18,7 +18,7 @@ class FakeSocket implements StreamSocket {
     };
     this.on(event, wrapper);
   }
-  emit(event: string, payload: ArrayBuffer) {
+  emit(event: string, payload?: ArrayBuffer) {
     this.emitted.push({ event, payload });
   }
   async emitWithAck(event: string, payload: unknown) {
@@ -87,6 +87,14 @@ describe('stream channel', () => {
       { event: 'stt_audio', payload: frame },
       { event: 'stt_stop', payload: undefined },
     ]);
+  });
+
+  it('tells the server the speaker paused (stt_idle, no payload); a pause without a socket is dropped', async () => {
+    const t = setup();
+    t.channel.idle(); // not open yet
+    await t.channel.open({ language: 'vi-VN' }, events().e);
+    t.channel.idle();
+    expect(t.sockets[0].emitted.slice(1)).toEqual([{ event: 'stt_idle', payload: undefined }]);
   });
 
   it('rejects with the server code when stt_start is refused, and drops the socket', async () => {

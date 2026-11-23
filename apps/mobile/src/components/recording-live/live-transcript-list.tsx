@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlashList, type FlashListRef, type ListRenderItemInfo } from '@shopify/flash-list';
 import type { LiveLine, LiveTranslation } from '../../recording/recording.store';
-import { TranslatedSegment } from '../translated-segment';
-import { formatGapLabel, formatSegmentTimestamp } from '../../utils/segment-formatting';
+import { LiveTranscriptLine } from './live-transcript-line';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 
@@ -35,11 +35,18 @@ export interface LiveTranscriptListProps {
  * translation landing under a line) has been laid out — scrolling from an effect would run before
  * layout and stop one line short. Only the user's own drag can stop following: momentum from a
  * programmatic scroll must not read as "the user scrolled up".
- * Every interruption shows as a gap marker, never silently joined (US-10). Virtualised FlatList,
- * like the Phase 10 transcript, so a 60-minute meeting stays smooth.
+ * Every interruption shows as a gap marker, never silently joined (US-10). FlashList recycles the
+ * cells that scroll out instead of mounting new ones, so a two-hour meeting stays smooth.
  */
-export function LiveTranscriptList({ lines, partial, translations, onRetryTranslation, retryingTranslations, translationErrors }: LiveTranscriptListProps) {
-  const list = useRef<FlatList<LiveLine>>(null);
+export const LiveTranscriptList = memo(function LiveTranscriptList({
+  lines,
+  partial,
+  translations,
+  onRetryTranslation,
+  retryingTranslations,
+  translationErrors,
+}: LiveTranscriptListProps) {
+  const list = useRef<FlashListRef<LiveLine>>(null);
   const [following, setFollowing] = useState(true);
   const followingRef = useRef(true);
   const dragging = useRef(false);
@@ -90,6 +97,24 @@ export function LiveTranscriptList({ lines, partial, translations, onRetryTransl
     dragging.current = false;
   }
 
+  // Stable unless what a line shows changed: a new object here makes the list re-render every cell.
+  const extraData = useMemo(
+    () => ({ translations, retryingTranslations, translationErrors }),
+    [translations, retryingTranslations, translationErrors],
+  );
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<LiveLine>) => (
+      <LiveTranscriptLine
+        line={item}
+        onRetryTranslation={onRetryTranslation}
+        retrying={Boolean(retryingTranslations?.has(item.seq))}
+        translation={translations?.[item.seq]}
+        translationError={translationErrors?.[item.seq]}
+      />
+    ),
+    [onRetryTranslation, retryingTranslations, translations, translationErrors],
+  );
+
   function jumpToNewest() {
     setUnread(0);
     follow(true);
@@ -98,11 +123,13 @@ export function LiveTranscriptList({ lines, partial, translations, onRetryTransl
 
   return (
     <View style={styles.wrap}>
-      <FlatList
+      <FlashList
         ref={list}
         contentContainerStyle={[styles.content, { paddingBottom: styles.content.padding + LIVE_LIST_BOTTOM_PADDING }]}
         data={lines}
-        extraData={{ translations, retryingTranslations, translationErrors }}
+        extraData={extraData}
+        getItemType={getItemType}
+        ItemSeparatorComponent={LineSeparator}
         keyExtractor={(line) => String(line.seq)}
         ListEmptyComponent={partial ? null : <Text style={styles.empty}>Hãy bắt đầu nói — chữ sẽ hiện ở đây.</Text>}
         ListFooterComponent={partial ? <Text style={styles.partial} testID="live-partial">{partial}</Text> : null}
@@ -110,25 +137,7 @@ export function LiveTranscriptList({ lines, partial, translations, onRetryTransl
         onMomentumScrollEnd={handleMomentumEnd}
         onScrollBeginDrag={handleDragStart}
         onScrollEndDrag={handleDragEnd}
-        renderItem={({ item }) => {
-          const translation = translations?.[item.seq];
-          return (
-            <View style={styles.line}>
-              {item.gapBeforeMs !== null ? <Text style={styles.gap}>{formatGapLabel(item.gapBeforeMs)}</Text> : null}
-              <Text style={styles.timestamp}>{formatSegmentTimestamp(item.startedAtMs)}</Text>
-              <Text style={styles.text}>{item.text}</Text>
-              {translation ? (
-                <TranslatedSegment
-                  error={translationErrors?.[item.seq]}
-                  failed={translation.status === 'failed' || Boolean(retryingTranslations?.has(item.seq))}
-                  onRetry={onRetryTranslation ? () => onRetryTranslation(item.seq) : undefined}
-                  retrying={retryingTranslations?.has(item.seq)}
-                  text={translation.status === 'done' ? translation.text : null}
-                />
-              ) : null}
-            </View>
-          );
-        }}
+        renderItem={renderItem}
         testID="live-transcript-list"
       />
       {!following && unread > 0 ? (
@@ -138,16 +147,23 @@ export function LiveTranscriptList({ lines, partial, translations, onRetryTransl
       ) : null}
     </View>
   );
+});
+
+/** Translated lines are taller: give them their own recycling pool so a reused cell rarely resizes. */
+function getItemType(line: LiveLine, _index: number, extra?: { translations?: Readonly<Record<number, LiveTranslation>> }) {
+  return extra?.translations?.[line.seq] ? 'translated' : 'plain';
+}
+
+/** FlashList ignores `gap` on the content container — the space between lines lives here. */
+function LineSeparator() {
+  return <View style={styles.separator} />;
 }
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  content: { padding: 16, gap: 12 },
+  content: { padding: 16 },
+  separator: { height: 12 },
   empty: { ...typography.body, color: colors.textMuted, textAlign: 'center', marginTop: 24 },
-  line: { gap: 2 },
-  gap: { ...typography.caption, color: colors.warning, textAlign: 'center', marginBottom: 6 },
-  timestamp: { ...typography.caption, color: colors.textMuted },
-  text: { ...typography.body, color: colors.text },
   partial: { ...typography.body, color: colors.textMuted, fontStyle: 'italic', marginTop: 12 },
   jump: {
     position: 'absolute',

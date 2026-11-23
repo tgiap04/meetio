@@ -1,6 +1,7 @@
 import TestRenderer, { act } from 'react-test-renderer';
 import { Alert, Text, TextInput } from 'react-native';
 import type { TranscriptSegmentItem } from '@meetio/shared';
+import { measureParentSize } from '@shopify/flash-list/dist/recyclerview/utils/measureLayout';
 
 const mockUseInfiniteSegmentsQuery = jest.fn();
 jest.mock('../../hooks/use-segments-query', () => ({
@@ -229,6 +230,17 @@ describe('RealTranscriptScreen', () => {
   });
 
   describe('search across not-yet-loaded pages', () => {
+    // FlashList (Jest setup: 900pt viewport, 100pt rows) rightly asks for the next page when one row
+    // cannot fill the screen. A viewport shorter than a row keeps that infinite-scroll fetch out of
+    // these tests, so they count only the fetches the search itself makes.
+    const parentSize = measureParentSize as jest.Mock;
+    let defaultSize: unknown;
+    beforeEach(() => {
+      defaultSize = parentSize.getMockImplementation();
+      parentSize.mockImplementation(() => ({ x: 0, y: 0, width: 400, height: 40 }));
+    });
+    afterEach(() => parentSize.mockImplementation(defaultSize as () => unknown));
+
     it('keeps fetching pages when a query has no matches yet and more pages remain', () => {
       const fetchNextPage = mockSuccess([segment({ seq: 1, text: 'Nói về lịch trình' })], { hasNextPage: true });
       const renderer = render();

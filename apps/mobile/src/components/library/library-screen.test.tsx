@@ -1,5 +1,6 @@
 import TestRenderer, { act } from 'react-test-renderer';
-import { Alert, FlatList, Modal, Text, TextInput } from 'react-native';
+import { Alert, Modal, Text, TextInput } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 /**
@@ -12,8 +13,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
  * be prefixed with `mock` (case-insensitive) for Jest's out-of-scope check on
  * `jest.mock()` factories.
  *
- * Fake timers: `FlatList`'s underlying `VirtualizedList` schedules a
- * low-priority `setTimeout` (`_updateCellsToRender`) that, left to real
+ * Fake timers: the list schedules low-priority timers that, left to real
  * timers, can fire after Jest has already torn down this test file's module
  * registry ("import a file after the Jest environment has been torn down").
  * Fake timers plus an explicit `unmount()` after every test (below) is what
@@ -352,8 +352,11 @@ describe('(tabs)/library screen', () => {
   it('reaching the end of the list triggers fetchNextPage exactly once when a next page exists', () => {
     const fetchNextPage = mockSuccess([meeting()], { hasNextPage: true, isFetchingNextPage: false });
     const renderer = render();
+    // One row cannot fill FlashList's Jest viewport (900pt), so it already asked for more on mount — rightly.
+    // Count only this end-reached event.
+    fetchNextPage.mockClear();
     act(() => {
-      renderer.root.findByType(FlatList).props.onEndReached();
+      renderer.root.findByType(FlashList).props.onEndReached();
     });
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
@@ -362,7 +365,7 @@ describe('(tabs)/library screen', () => {
     const fetchNextPage = mockSuccess([meeting()], { hasNextPage: true, isFetchingNextPage: true });
     const renderer = render();
     act(() => {
-      renderer.root.findByType(FlatList).props.onEndReached();
+      renderer.root.findByType(FlashList).props.onEndReached();
     });
     expect(fetchNextPage).not.toHaveBeenCalled();
   });
@@ -371,7 +374,7 @@ describe('(tabs)/library screen', () => {
     const fetchNextPage = mockSuccess([meeting()], { hasNextPage: false, isFetchingNextPage: false });
     const renderer = render();
     act(() => {
-      renderer.root.findByType(FlatList).props.onEndReached();
+      renderer.root.findByType(FlashList).props.onEndReached();
     });
     expect(fetchNextPage).not.toHaveBeenCalled();
   });

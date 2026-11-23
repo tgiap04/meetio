@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, StyleSheet } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { ScreenSurface } from '../../../src/components/ui/screen-surface';
 import { router } from 'expo-router';
 import { MeetingStatus, type MeetingListItem } from '@meetio/shared';
@@ -43,9 +44,9 @@ const EMPTY_DATE_RANGE: DateRangeFilter = { from: null, to: null };
  * server-side title search (debounced), status filter, and a date-range
  * filter (US-21 — the funnel button beside search, inert in the mock build,
  * now opens `LibraryDateFilterSheet`, see `library-filters-header.tsx`); paged
- * by `next_cursor` via `FlatList`'s `onEndReached` so scrolling to the bottom
- * of hundreds of rows loads more without a manual button, and rows outside
- * the viewport aren't mounted.
+ * by `next_cursor` via `FlashList`'s `onEndReached` so scrolling to the bottom
+ * of hundreds of rows loads more without a manual button, and rows that
+ * scroll away are recycled rather than kept mounted.
  *
  * A client-side 10s undo window on delete (US-26 — swipe a row left for "Đổi tên" / "Xóa", or long press it to delete, see
  * `use-delete-meeting-with-undo.ts`).
@@ -116,10 +117,10 @@ export default function LibraryScreen() {
 
   return (
     <ScreenSurface edges={['top']}>
-      <FlatList
+      <FlashList
         contentContainerStyle={styles.container}
         data={meetings}
-        initialNumToRender={12}
+        ItemSeparatorComponent={RowSeparator}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <EmptyState
@@ -167,7 +168,6 @@ export default function LibraryScreen() {
           />
         )}
         style={styles.list}
-        windowSize={7}
       />
       <RenameMeetingDialog {...renameDialog.dialogProps} />
       <LibraryDateFilterSheet
@@ -183,8 +183,14 @@ export default function LibraryScreen() {
   );
 }
 
+/** FlashList ignores `gap` on the content container — the 2pt between rows lives here. */
+function RowSeparator() {
+  return <View style={styles.separator} />;
+}
+
 const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 20, paddingBottom: 32, gap: 2 },
+  container: { padding: 20, paddingBottom: 32 },
+  separator: { height: 2 },
   footerSpinner: { paddingVertical: 16 },
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ApiStreamError } from '../api/api-stream-error';
 import { isAxiosError } from 'axios';
 import type { ApiErrorEnvelope, AskResponse, QaMessage } from '@meetio/shared';
 import { ApiErrorCode } from '@meetio/shared';
@@ -19,7 +20,8 @@ export interface QaHistoryPageState {
 }
 
 export interface QaAskMutationLike<TRequest> {
-  mutateAsync: (request: TRequest) => Promise<AskResponse>;
+  /** `onText`, when the endpoint streams, receives the answer as it is written. */
+  mutateAsync: (request: TRequest, onText?: (answerSoFar: string) => void) => Promise<AskResponse>;
   isPending: boolean;
 }
 
@@ -32,9 +34,12 @@ export interface QaPendingTurn {
   question: string;
   status: 'sending' | 'error';
   errorMessage?: string;
+  /** The answer so far while it streams in. */
+  streamedText?: string;
 }
 
 function isMeetingNotReadyError(error: unknown): boolean {
+  if (error instanceof ApiStreamError) return error.code === ApiErrorCode.MEETING_NOT_READY;
   return (
     isAxiosError<ApiErrorEnvelope>(error) &&
     error.response?.data?.error?.code === ApiErrorCode.MEETING_NOT_READY
@@ -72,8 +77,11 @@ export function useQaThread<TRequest>(
     setLastRequest(request);
     setMeetingNotReady(false);
     setPending({ question: questionText, status: 'sending' });
+    // Late text for a turn that already failed or finished is dropped.
+    const onText = (answerSoFar: string) =>
+      setPending((p) => (p && p.status === 'sending' && p.question === questionText ? { ...p, streamedText: answerSoFar } : p));
     askMutation
-      .mutateAsync(request)
+      .mutateAsync(request, onText)
       .then((response) => {
         setSentMessages((prev) => [...prev, response.question, response.answer]);
         setPending(null);

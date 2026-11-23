@@ -21,6 +21,19 @@ jest.mock('../../recording/recording-runtime', () => ({
   getRecordingRuntime: async () => ({ session: mockSession, worker: { kick: jest.fn() } }),
 }));
 
+// Every rendered transcript line formats its timestamp exactly once — counting the calls counts line renders.
+const mockFormatTimestamp = jest.fn();
+jest.mock('../../utils/segment-formatting', () => {
+  const actual = jest.requireActual('../../utils/segment-formatting');
+  return {
+    ...actual,
+    formatSegmentTimestamp: (...args: unknown[]) => {
+      mockFormatTimestamp(...args);
+      return actual.formatSegmentTimestamp(...args);
+    },
+  };
+});
+
 import RecordingLiveScreen from '../../../app/(app)/recording-live';
 import { resetRecordingStore, useRecordingStore } from '../../recording/recording.store';
 import { RECORDING_DONE_ROUTE } from '../../navigation/app-routes';
@@ -78,14 +91,14 @@ describe('(app)/recording-live screen', () => {
     expect(all).toContain('— Gián đoạn 12 giây —');
     expect(all).toContain('đang nói');
     expect(all).toContain('Đang chờ đồng bộ 3 đoạn');
-    expect(r.root.findByType(Waveform).props.level).toBe(5);
+    expect(r.root.findByType(Waveform).props.active).toBe(true);
   });
 
   it('paused: grey indicator, frozen waveform, the button resumes', async () => {
     useRecordingStore.setState({ phase: 'paused', pausedAt: Date.now() });
     const r = render();
     expect(texts(r)).toContain('Đã tạm dừng');
-    expect(r.root.findByType(Waveform).props.level).toBeNull();
+    expect(r.root.findByType(Waveform).props.active).toBe(false);
     await act(async () => r.root.findByProps({ testID: 'recording-pause-button' }).props.onPress());
     expect(mockSession.resume).toHaveBeenCalled();
     expect(mockSession.pause).not.toHaveBeenCalled();
@@ -93,7 +106,7 @@ describe('(app)/recording-live screen', () => {
 
   it('battery-saving quality draws no waveform level', () => {
     useRecordingStore.setState({ quality: 'standard' });
-    expect(render().root.findByType(Waveform).props.level).toBeNull();
+    expect(render().root.findByType(Waveform).props.active).toBe(false);
   });
 
   it('pause button pauses', async () => {
@@ -150,6 +163,59 @@ describe('(app)/recording-live screen', () => {
   it('shows no call notice for a pause the user chose', () => {
     useRecordingStore.setState({ phase: 'paused', pausedAt: Date.now() });
     expect(texts(render()).join(' ')).not.toContain('cuộc gọi');
+  });
+
+  describe('render isolation (high-frequency updates never re-render transcript lines)', () => {
+    const line = (seq: number) => ({ seq, text: `câu ${seq}`, startedAtMs: seq * 1_000, endedAtMs: seq * 1_000 + 500, gapBeforeMs: null });
+
+    beforeEach(() => {
+      useRecordingStore.setState({ lines: [line(1), line(2), line(3)] });
+    });
+
+    it('input level changes (every 150 ms) re-render no line', () => {
+      render();
+      mockFormatTimestamp.mockClear();
+      for (let i = 0; i < 10; i += 1) act(() => useRecordingStore.setState({ volume: i % 4 }));
+      expect(mockFormatTimestamp).not.toHaveBeenCalled();
+    });
+
+    it('the elapsed clock ticking re-renders no line', () => {
+      jest.useFakeTimers();
+      try {
+        render();
+        mockFormatTimestamp.mockClear();
+        act(() => jest.advanceTimersByTime(3_000));
+        expect(mockFormatTimestamp).not.toHaveBeenCalled();
+        // Unmount under fake timers: the list's batched updates must not fire after real timers return.
+        act(() => mounted.splice(0).forEach((r) => r.unmount()));
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('a growing partial re-renders no finished line', () => {
+      render();
+      mockFormatTimestamp.mockClear();
+      act(() => useRecordingStore.setState({ partial: 'đang' }));
+      act(() => useRecordingStore.setState({ partial: 'đang nói' }));
+      expect(mockFormatTimestamp).not.toHaveBeenCalled();
+    });
+
+    it('a new line renders only that line', () => {
+      render();
+      mockFormatTimestamp.mockClear();
+      act(() => useRecordingStore.setState((s) => ({ lines: [...s.lines, line(4)] })));
+      expect(mockFormatTimestamp).toHaveBeenCalledTimes(1);
+      expect(mockFormatTimestamp).toHaveBeenCalledWith(4_000);
+    });
+
+    it('a translation landing re-renders only its line', () => {
+      render();
+      mockFormatTimestamp.mockClear();
+      act(() => useRecordingStore.setState({ translations: { 2: { status: 'done', text: 'sentence 2', to: 'en-US' } } }));
+      expect(mockFormatTimestamp).toHaveBeenCalledTimes(1);
+      expect(mockFormatTimestamp).toHaveBeenCalledWith(2_000);
+    });
   });
 
   describe('translations (Phase 21, on the device)', () => {

@@ -77,5 +77,8 @@ export function pickServerRecordingLanguages(deviceLanguageTag?: string): Record
 export type RecognitionMode = 'on_device' | 'server';
 
 export function resolveRecognitionMode(installedLocales: string[]): RecognitionMode {
+  // Measurement builds only (plans/261123-1906-…/phase-00): a phone that recognises on device would never
+  // exercise the server path being measured. Inlined at build time; unset in every shipped build.
+  if (process.env.EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT === '1') return 'server';
   return pickRecordingLanguages(installedLocales).length > 0 ? 'on_device' : 'server';
 }

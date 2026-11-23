@@ -18,10 +18,10 @@ export interface UseFetchAllPagesForSearchOptions {
 /**
  * Keeps calling `fetchNextPage` while a search term has zero matches in the
  * pages already loaded and more pages remain (US-23 in-transcript search).
- * `FlatList.onEndReached` alone never fires for a `data={[]}` list — there is
- * no scrollable content to reach the end of — so a search over a long
- * meeting would otherwise report "no results" without ever having looked
- * past the first loaded page(s).
+ * The list's `onEndReached` cannot be relied on for this (and the screen ignores
+ * it while this runs, so the two never fetch the same page twice) — without it
+ * a search over a long meeting would report "no results" without ever having
+ * looked past the first loaded page(s).
  *
  * Returns whether this auto-fetch is currently in progress, so the caller can
  * show a "searching the rest of the transcript" indicator instead of a flat

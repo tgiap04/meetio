@@ -1,5 +1,5 @@
 import TestRenderer, { act } from 'react-test-renderer';
-import { FlatList } from 'react-native';
+import { FlatList, Text } from 'react-native';
 import { QaThreadList } from './qa-thread-list';
 import { QaUserBubble } from './qa-user-bubble';
 import { QaTypingIndicator } from './qa-typing-indicator';
@@ -41,6 +41,20 @@ describe('QaThreadList', () => {
     expect(data.map((row) => row.kind)).toEqual(['pending-status', 'pending-question']);
     expect(renderer.root.findAllByType(QaUserBubble)).toHaveLength(1);
     expect(renderer.root.findAllByType(QaTypingIndicator)).toHaveLength(1);
+    act(() => renderer.unmount());
+  });
+
+  it('while the answer streams in, the status slot shows the text so far instead of "Đang trả lời…"', () => {
+    const renderer = render({ question: 'Hỏi gì?', status: 'sending', streamedText: 'Ngân sách quý 3' });
+    const texts = renderer.root.findByType(QaTypingIndicator).findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toEqual(['Ngân sách quý 3']);
+    act(() => renderer.unmount());
+  });
+
+  it('shows "Đang trả lời…" until the first words arrive', () => {
+    const renderer = render({ question: 'Hỏi gì?', status: 'sending', streamedText: '' });
+    const texts = renderer.root.findByType(QaTypingIndicator).findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toEqual(['Đang trả lời…']);
     act(() => renderer.unmount());
   });
 

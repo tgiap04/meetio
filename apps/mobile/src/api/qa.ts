@@ -4,7 +4,9 @@ import type {
   AskResponse,
   QaHistoryResponse,
 } from '@meetio/shared';
-import { apiClient } from './axios-client';
+import { apiClient, refreshAccessToken } from './axios-client';
+import { askQuestionStream, type QaStreamDeps } from './qa-stream';
+import { useSessionStore } from '../store/session.store';
 
 /**
  * GraphRAG Q&A endpoints (US-35→37, US-39) per
@@ -47,4 +49,25 @@ export async function getGlobalQaHistory(query: QaHistoryQuery = {}): Promise<Qa
 
 export async function deleteGlobalQaHistory(): Promise<void> {
   await apiClient.delete('/qa');
+}
+
+/** The streaming endpoints read with `expo/fetch` (axios cannot read a response as it arrives). Loaded on first use. */
+function streamDeps(): QaStreamDeps {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    fetch: (url, init) => (require('expo/fetch') as typeof import('expo/fetch')).fetch(url, init) as unknown as ReturnType<QaStreamDeps['fetch']>,
+    baseUrl: process.env.EXPO_PUBLIC_API_URL ?? '',
+    token: () => useSessionStore.getState().accessToken,
+    refresh: refreshAccessToken,
+  };
+}
+
+/** `POST /meetings/:id/qa/stream` — the same question, the answer shown as it is written (SSE). */
+export function askMeetingQuestionStream(meetingId: string, body: AskMeetingRequest, onText: (answerSoFar: string) => void): Promise<AskResponse> {
+  return askQuestionStream(`/meetings/${meetingId}/qa/stream`, body, onText, streamDeps());
+}
+
+/** `POST /qa/stream` — across the caller's meetings, streamed. */
+export function askGlobalQuestionStream(body: AskGlobalRequest, onText: (answerSoFar: string) => void): Promise<AskResponse> {
+  return askQuestionStream('/qa/stream', body, onText, streamDeps());
 }

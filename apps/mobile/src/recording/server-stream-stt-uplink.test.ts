@@ -27,6 +27,21 @@ describe('createUplink', () => {
     expect(sent.map((f) => f[0])).toEqual([1, 2, 2]);
   });
 
+  it('every frame owns its memory — the socket may still hold a frame when the next one is cut', () => {
+    const sent: ArrayBuffer[] = [];
+    const uplink = createUplink((f) => sent.push(f), 100, 1000);
+    uplink.push(ms(100, 7));
+    uplink.push(ms(100, 8));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toBe(sent[1]);
+    expect(sent.map((f) => f.byteLength)).toEqual([3200, 3200]);
+    expect(new Int16Array(sent[0]).every((s) => s === 7)).toBe(true);
+  });
+
+  it('refuses a backlog smaller than one frame (it could never hold a frame to replay)', () => {
+    expect(() => createUplink(() => undefined, 150, 100)).toThrow(RangeError);
+  });
+
   it('ignores empty pushes and flush while offline', () => {
     const sent: ArrayBuffer[] = [];
     const uplink = createUplink((f) => sent.push(f), 100, 300);

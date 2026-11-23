@@ -10,6 +10,16 @@ function makeAxiosError(overrides: { status?: number; data?: unknown } = {}) {
   };
 }
 
+import { ApiStreamError } from './api-stream-error';
+
+describe('getErrorMessage — streaming Q&A errors', () => {
+  it('shows the API message, else the fallback for its code, else the network message', () => {
+    expect(getErrorMessage(new ApiStreamError('QUOTA_EXCEEDED', 'Hết hạn mức tháng này'))).toBe('Hết hạn mức tháng này');
+    expect(getErrorMessage(new ApiStreamError('QUOTA_EXCEEDED', ''))).toBe('Đã vượt hạn mức sử dụng trong tháng.');
+    expect(getErrorMessage(new ApiStreamError('NETWORK', ''))).toBe('Không thể kết nối máy chủ. Kiểm tra kết nối mạng và thử lại.');
+  });
+});
+
 describe('getErrorMessage', () => {
   it("prefers the server's own message when present", () => {
     const error = makeAxiosError({

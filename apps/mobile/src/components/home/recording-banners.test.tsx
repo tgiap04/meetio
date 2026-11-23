@@ -18,6 +18,12 @@ jest.mock('../../recording/recording-runtime', () => ({
   getRecordingRuntime: async () => ({ session: { resumeUnfinished: (id: string) => mockResumeUnfinished(id) }, worker: { kick: mockKick } }),
 }));
 
+let mockQueueNotice: string | null = null;
+jest.mock('../../queue/queue-db', () => ({
+  ...jest.requireActual('../../queue/queue-db'),
+  getQueueDbNotice: () => mockQueueNotice,
+}));
+
 import { RecordingBanners } from './recording-banners';
 import { openQueueDb } from '../../queue/queue-db';
 import { insertLocalMeeting } from '../../queue/local-meetings';
@@ -70,6 +76,27 @@ describe('Home recording banners', () => {
     mockListMeetings.mockResolvedValue({ items: [], next_cursor: null });
     // One database for the whole file (openQueueDb is a singleton) — empty it between tests.
     await (await openQueueDb()).execAsync('DELETE FROM pending_segments; DELETE FROM pending_ops; DELETE FROM local_meetings;');
+  });
+
+  it('says so when the queue had to start afresh because the key could not open it — even with nothing else to show', async () => {
+    mockQueueNotice = 'reset-unreadable';
+    try {
+      const r = await render();
+      expect(r.root.findAllByProps({ testID: 'queue-reset-notice' }).length).toBeGreaterThan(0);
+      expect(texts(r).join(' ')).toContain('Bản cũ vẫn được giữ nguyên trên máy');
+    } finally {
+      mockQueueNotice = null;
+    }
+  });
+
+  it('shows no such notice when the queue opened normally (or stayed plain to retry encryption)', async () => {
+    mockQueueNotice = 'left-unencrypted';
+    try {
+      const r = await render();
+      expect(r.root.findAllByProps({ testID: 'queue-reset-notice' })).toHaveLength(0);
+    } finally {
+      mockQueueNotice = null;
+    }
   });
 
   it('offers to continue or end a meeting the app died in, with its unsynced count', async () => {

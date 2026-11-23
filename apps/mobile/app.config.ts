@@ -32,7 +32,8 @@ const plugins: ExpoConfig['plugins'] = [
       androidSpeechServicePackages: ['com.google.android.googlequicksearchbox', 'com.google.android.as'],
     },
   ],
-  'expo-sqlite',
+  // The on-device queue is encrypted at rest (src/queue/queue-db-encryption.ts) — SQLCipher instead of plain SQLite.
+  ['expo-sqlite', { useSQLCipher: true }],
   // Android: foreground service loại `microphone` để ghi tiếp khi app xuống nền / khóa màn hình (US-10).
   './plugins/with-microphone-foreground-service.js',
   [

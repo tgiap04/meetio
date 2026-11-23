@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios';
 import type { ApiErrorEnvelope } from '@meetio/shared';
 import { ApiErrorCode } from '@meetio/shared';
+import { ApiStreamError } from './api-stream-error';
 
 /**
  * Fallback, human-readable Vietnamese copy per error code (docs/api-spec.md §9).
@@ -41,6 +42,11 @@ export function getErrorMessage(error: unknown): string {
       return FALLBACK_MESSAGES[body.code];
     }
     return NETWORK_ERROR_MESSAGE;
+  }
+
+  if (error instanceof ApiStreamError) {
+    if (error.message) return error.message;
+    if (error.code in FALLBACK_MESSAGES) return FALLBACK_MESSAGES[error.code as ApiErrorCode];
   }
 
   return NETWORK_ERROR_MESSAGE;

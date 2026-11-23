@@ -5,7 +5,7 @@ import { StreamStartError, type StreamChannel, type StreamChannelEvents } from '
 export interface StreamSocket {
   on(event: string, listener: (payload: unknown) => void): void;
   once(event: string, listener: (payload: unknown) => void): void;
-  emit(event: string, payload: ArrayBuffer): void;
+  emit(event: string, payload?: ArrayBuffer): void;
   /** Resolves with the server's ack; rejects when none arrives within `timeoutMs`. */
   emitWithAck(event: string, payload: unknown, timeoutMs: number): Promise<unknown>;
   disconnect(): void;
@@ -113,6 +113,9 @@ export function createStreamChannel(deps: StreamChannelDeps): StreamChannel {
 
     send(pcm) {
       socket?.emit(SttStreamClientEvent.AUDIO, pcm);
+    },
+    idle() {
+      socket?.emit(SttStreamClientEvent.IDLE);
     },
 
     async end() {

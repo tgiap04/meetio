@@ -1,5 +1,7 @@
+import { createPcmRingBuffer } from './pcm-ring-buffer';
+
 /** Real-time PCM16 16 kHz mono. */
-const BYTES_PER_MS = 32;
+const SAMPLES_PER_MS = 16;
 
 export interface Uplink {
   /** Adds converted samples; full frames go out at once when online. */
@@ -16,54 +18,28 @@ export interface Uplink {
  * Batches the microphone's small buffers into `frameMs` frames, and while the link is down keeps
  * up to `maxBacklogMs` of audio to replay on reconnect (the server accepts a few seconds of burst).
  * Anything older is dropped and counted, so the transcript can show the gap.
+ *
+ * The audio waits in one ring buffer allocated up front (4 s = 64k samples = 128 KB by default), so
+ * a multi-hour recording allocates only the frames it sends — each frame is a fresh buffer because
+ * socket.io may still be holding the previous one in its write queue.
  */
 export function createUplink(send: (frame: ArrayBuffer) => void, frameMs: number, maxBacklogMs: number): Uplink {
-  const frameBytes = frameMs * BYTES_PER_MS;
-  let queue: Int16Array[] = [];
-  let queued = 0; // bytes
+  if (maxBacklogMs < frameMs) throw new RangeError(`Backlog (${maxBacklogMs} ms) must hold at least one frame (${frameMs} ms)`);
+  const frameSamples = frameMs * SAMPLES_PER_MS;
+  const ring = createPcmRingBuffer(maxBacklogMs * SAMPLES_PER_MS);
   let online = true;
-  let droppedBytes = 0;
+  let droppedSamples = 0;
 
   const drain = (all: boolean) => {
-    if (queued === 0 || (!all && queued < frameBytes)) return;
-    const joined = new Int16Array(queued / 2);
-    let at = 0;
-    for (const part of queue) {
-      joined.set(part, at);
-      at += part.length;
-    }
-    queue = [];
-    queued = 0;
-    const whole = all ? joined.length : Math.floor(joined.length / (frameBytes / 2)) * (frameBytes / 2);
-    for (let from = 0; from < whole; from += frameBytes / 2) {
-      send(joined.slice(from, Math.min(whole, from + frameBytes / 2)).buffer as ArrayBuffer);
-    }
-    if (whole < joined.length) {
-      queue = [joined.slice(whole)];
-      queued = (joined.length - whole) * 2;
-    }
-  };
-
-  const trim = () => {
-    const limit = maxBacklogMs * BYTES_PER_MS;
-    while (queued > limit && queue.length > 0) {
-      const oldest = queue[0];
-      const excess = Math.min(queued - limit, oldest.length * 2);
-      const cut = Math.ceil(excess / 2);
-      droppedBytes += cut * 2;
-      queued -= cut * 2;
-      if (cut >= oldest.length) queue.shift();
-      else queue[0] = oldest.slice(cut);
-    }
+    while (ring.length >= frameSamples) send(ring.read(frameSamples).buffer as ArrayBuffer);
+    if (all && ring.length > 0) send(ring.read(ring.length).buffer as ArrayBuffer);
   };
 
   return {
     push(samples) {
       if (samples.length === 0) return;
-      queue.push(samples);
-      queued += samples.length * 2;
+      droppedSamples += ring.write(samples);
       if (online) drain(false);
-      else trim();
     },
     setOnline(next) {
       online = next;
@@ -73,8 +49,8 @@ export function createUplink(send: (frame: ArrayBuffer) => void, frameMs: number
       if (online) drain(true);
     },
     takeDroppedMs() {
-      const ms = Math.round(droppedBytes / BYTES_PER_MS);
-      droppedBytes = 0;
+      const ms = Math.round(droppedSamples / SAMPLES_PER_MS);
+      droppedSamples = 0;
       return ms;
     },
   };

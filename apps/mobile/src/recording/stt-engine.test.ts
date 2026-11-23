@@ -85,6 +85,18 @@ describe('pickRecordingLanguages', () => {
 });
 
 describe('resolveRecognitionMode', () => {
+  it('a measurement build (EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT=1) always records in server mode; otherwise the flag changes nothing', () => {
+    const before = process.env.EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT;
+    try {
+      process.env.EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT = '1';
+      expect(resolveRecognitionMode(['vi-VN', 'en-US'])).toBe('server');
+      process.env.EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT = '0';
+      expect(resolveRecognitionMode(['vi-VN'])).toBe('on_device');
+    } finally {
+      process.env.EXPO_PUBLIC_MEASURE_FORCE_SERVER_STT = before;
+    }
+  });
+
   it('uses the device when it can recognise at least one offered language offline', () => {
     expect(resolveRecognitionMode(['en-US'])).toBe('on_device');
     expect(resolveRecognitionMode(['vi_VN', 'ja-JP'])).toBe('on_device');

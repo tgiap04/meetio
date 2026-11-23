@@ -121,7 +121,7 @@ describe('MeetingChatScreen', () => {
       renderer.root.findByProps({ testID: 'qa-composer-send' }).props.onPress();
     });
 
-    expect(mockAskMutateAsync).toHaveBeenCalledWith({ question: 'Ai phụ trách API?' });
+    expect(mockAskMutateAsync).toHaveBeenCalledWith({ question: 'Ai phụ trách API?' }, expect.any(Function));
     expect(allTexts(renderer)).toContain('Ai phụ trách API?');
 
     await act(async () => {

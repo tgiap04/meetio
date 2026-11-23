@@ -60,6 +60,17 @@ describe('useLogoutMutation', () => {
     });
   });
 
+  it('wipes the offline cache kept on the phone, so the next account cannot open this one\'s meetings', async () => {
+    const { openQueueDb } = jest.requireActual('../queue/queue-db') as typeof import('../queue/queue-db');
+    const db = await openQueueDb();
+    await db.runAsync("INSERT OR REPLACE INTO query_cache (owner_id, body, saved_at) VALUES ('u1', '{}', 1)");
+    renderHarness();
+    await act(async () => {
+      await hookResult.mutateAsync();
+    });
+    expect(await db.getFirstAsync('SELECT count(*) AS n FROM query_cache')).toEqual({ n: 0 });
+  });
+
   it('unregisters the push token while the access token is still present, before clearing tokens', async () => {
     renderHarness();
 

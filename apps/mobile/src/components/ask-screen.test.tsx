@@ -110,7 +110,7 @@ describe('AskScreen', () => {
       from: undefined,
       to: undefined,
       entity_id: undefined,
-    });
+    }, expect.any(Function));
   });
 
   it('preselects the entity filter when opened from entity detail (bar starts expanded)', () => {
@@ -136,7 +136,7 @@ describe('AskScreen', () => {
       from: undefined,
       to: undefined,
       entity_id: 'e1',
-    });
+    }, expect.any(Function));
   });
 
   it('renders a past question with its filter chips', () => {

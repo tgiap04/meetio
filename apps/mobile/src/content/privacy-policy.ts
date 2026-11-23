@@ -114,6 +114,10 @@ export const PRIVACY_POLICY_CONTENT: readonly PrivacyPolicyBlock[] = [
   },
   {
     type: 'paragraph',
+    text: 'Trước khi gửi văn bản tới Gemini API, Meetio thay số điện thoại, email, số căn cước, số thẻ và số tài khoản ngân hàng mà nó nhận ra bằng một mã giữ chỗ: Google chỉ thấy mã này, còn máy chủ Meetio vẫn giữ nội dung gốc cho bạn. Cách nhận diện này có giới hạn — tên người, địa chỉ và những con số đọc không rõ ràng có thể không được thay — và không áp dụng cho âm thanh gửi đi ở chế độ nhận diện qua máy chủ.',
+  },
+  {
+    type: 'paragraph',
     text: 'Việc dịch (nếu bạn bật dịch) chạy trên điện thoại của bạn bằng Google ML Kit, không qua máy chủ Meetio hay Gemini API. Lần đầu dùng một ngôn ngữ, điện thoại tải gói ngôn ngữ của Google về máy; văn bản bản chép lời không được gửi tới Google để dịch. Bản dịch sau đó được gửi về máy chủ Meetio và lưu cùng cuộc họp.',
   },
   {
@@ -145,7 +149,7 @@ export const PRIVACY_POLICY_CONTENT: readonly PrivacyPolicyBlock[] = [
   },
   {
     type: 'paragraph',
-    text: 'Mỗi đoạn chép lời được lưu tạm trên điện thoại trước khi gửi lên máy chủ, và bị xóa khỏi máy ngay khi máy chủ xác nhận đã nhận — nhờ vậy mất mạng hay app bị đóng đột ngột cũng không mất nội dung. Trên Android, dữ liệu tạm này bị loại khỏi bản sao lưu tự động của thiết bị. Trên iOS, phần chưa kịp gửi có thể nằm trong bản sao lưu iCloud của chính bạn cho tới khi gửi xong. Bạn có thể bật khoá vân tay trong Cài đặt; khi bật, ảnh xem trước của app ở màn hình đa nhiệm bị làm trống.',
+    text: 'Mỗi đoạn chép lời được lưu tạm trên điện thoại, trong một cơ sở dữ liệu được mã hóa, trước khi gửi lên máy chủ, và bị xóa khỏi máy ngay khi máy chủ xác nhận đã nhận — nhờ vậy mất mạng hay app bị đóng đột ngột cũng không mất nội dung. Khóa giải mã nằm trong vùng lưu trữ an toàn của chính điện thoại này và không rời khỏi máy. Trên Android, dữ liệu tạm này bị loại khỏi bản sao lưu tự động của thiết bị. Trên iOS, phần chưa kịp gửi có thể nằm trong bản sao lưu iCloud của chính bạn ở dạng đã mã hóa, không đọc được trên máy khác. Danh sách cuộc họp, bản chép lời và việc cần làm bạn đã mở được giữ trong cùng cơ sở dữ liệu mã hóa đó để xem khi không có mạng, tối đa 7 ngày, và bị xóa khi bạn đăng xuất. Bạn có thể bật khoá vân tay trong Cài đặt; khi bật, ảnh xem trước của app ở màn hình đa nhiệm bị làm trống.',
   },
   { type: 'heading', text: '7. Đồng ý' },
   {

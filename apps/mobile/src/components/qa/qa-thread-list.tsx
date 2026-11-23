@@ -78,7 +78,7 @@ export function QaThreadList({
           return pending?.status === 'error' && pending.errorMessage ? (
             <QaPendingErrorBubble message={pending.errorMessage} onRetry={onRetryPending} />
           ) : (
-            <QaTypingIndicator />
+            <QaTypingIndicator text={pending?.streamedText} />
           );
         }
         return item.message.role === 'user' ? (

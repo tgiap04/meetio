@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryCachePersister } from '../query/query-client';
 import type { AuthTokenPair, LoginRequest, RegisterRequest } from '@meetio/shared';
 import { login as loginRequest, logout as logoutRequest, register as registerRequest } from '../api/auth';
 import { clearTokens, writeTokens } from '../storage/secure-store';
@@ -54,6 +55,7 @@ export function useLogoutMutation() {
       await clearTokens();
       useSessionStore.getState().clearTokens();
       queryClient.clear();
+      await queryCachePersister.removeClient().catch(() => undefined); // signed out either way; the cache is per user anyway
     },
   });
 }

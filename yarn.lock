@@ -2899,7 +2899,9 @@ __metadata:
     "@meetio/shared": "workspace:*"
     "@react-native-google-signin/google-signin": "npm:^16.1.5"
     "@react-native/jest-preset": "npm:0.86.3"
+    "@shopify/flash-list": "npm:2.3.3"
     "@tanstack/react-query": "npm:^5.103.1"
+    "@tanstack/react-query-persist-client": "npm:5.103.1"
     "@types/jest": "npm:^29.5.14"
     "@types/react": "npm:~19.2.2"
     "@types/react-test-renderer": "npm:^19.3.0"
@@ -2908,6 +2910,7 @@ __metadata:
     expo: "npm:~57.0.23"
     expo-audio: "npm:~57.0.5"
     expo-constants: "npm:~57.0.18"
+    expo-crypto: "npm:~57.0.3"
     expo-file-system: "npm:~57.0.7"
     expo-linear-gradient: "npm:~57.0.2"
     expo-linking: "npm:~57.0.10"
@@ -4138,6 +4141,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@shopify/flash-list@npm:2.3.3":
+  version: 2.3.3
+  resolution: "@shopify/flash-list@npm:2.3.3"
+  peerDependencies:
+    "@babel/runtime": "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/c94af22f8b034d9f24e8ea3628ac20597cdb00f8c250d24a8e7adb86bc2a41cf10234c2fd87315bf7a34211db87d7eba40bddda610847cb6afedd2d6a1a3ffe5
+  languageName: node
+  linkType: hard
+
 "@sinclair/typebox@npm:^0.27.8":
   version: 0.27.12
   resolution: "@sinclair/typebox@npm:0.27.12"
@@ -4211,6 +4225,27 @@ __metadata:
   version: 5.103.1
   resolution: "@tanstack/query-core@npm:5.103.1"
   checksum: 10c0/5bc359f3101f14c6f98a8409017f19b77049849cb3ee5a80aa8a8e211b516248aa5793c97dc52e9152a8dcf30791bc5711ba24f6f8a07d326ab29677d59e76fd
+  languageName: node
+  linkType: hard
+
+"@tanstack/query-persist-client-core@npm:5.103.1":
+  version: 5.103.1
+  resolution: "@tanstack/query-persist-client-core@npm:5.103.1"
+  dependencies:
+    "@tanstack/query-core": "npm:5.103.1"
+  checksum: 10c0/3b237febbd0eb7c06922df028db7d93d288dd28ab5885bce016edf169e47092438c0d93677fb67fe72ac9220a3a582249ea0433edc5a5389590a8119de456921
+  languageName: node
+  linkType: hard
+
+"@tanstack/react-query-persist-client@npm:5.103.1":
+  version: 5.103.1
+  resolution: "@tanstack/react-query-persist-client@npm:5.103.1"
+  dependencies:
+    "@tanstack/query-persist-client-core": "npm:5.103.1"
+  peerDependencies:
+    "@tanstack/react-query": ^5.103.1
+    react: ^18 || ^19
+  checksum: 10c0/7a1653c0496eda70746fc33169dc7e381b927eaa07de9c173a1b059678bcbbea4b5947391c15c4f7f281a1776ca634adbdb933b5bdacc72ccaf3e9797c751eae
   languageName: node
   linkType: hard
 
@@ -7619,6 +7654,15 @@ __metadata:
     expo: "*"
     react-native: "*"
   checksum: 10c0/c68944f58131e62dd1f2dc668e6a5202340a8baed62aa079ca3a588430d889b718e9bc12425548f7684d7b52f50354e615a0e9c2c13366d9641b4d24bb407b4e
+  languageName: node
+  linkType: hard
+
+"expo-crypto@npm:~57.0.3":
+  version: 57.0.4
+  resolution: "expo-crypto@npm:57.0.4"
+  peerDependencies:
+    expo: "*"
+  checksum: 10c0/c7d56a792abdabf3015c89c03ce27bb7c5160c1eb338ac4e7886da9ec3404a2515fdb184adf87e86ac32ed08edaec8a14d2c22a2c94331455aa9f45b3973f98a
   languageName: node
   linkType: hard
 

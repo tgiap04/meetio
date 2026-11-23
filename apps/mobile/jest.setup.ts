@@ -12,6 +12,11 @@
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
+    // Distinct values, so a test can tell which keychain accessibility a write asked for.
+    AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
+    AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY',
+    WHEN_UNLOCKED: 'WHEN_UNLOCKED',
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
     getItemAsync: jest.fn(async (key: string) => store.get(key) ?? null),
     setItemAsync: jest.fn(async (key: string, value: string) => {
       store.set(key, value);
@@ -42,6 +47,27 @@ jest.mock('react-native-safe-area-context', () =>
  * `node:sqlite` behind the same interface — so a screen test exercises the actual SQL, not a mock.
  * Speech recognition is a scriptable fake (`fakeSpeech`); the Android foreground service is inert.
  */
+// The queue's files on the device: a fresh database every time, opened on Node's SQLite (which ignores
+// `PRAGMA key` — encryption itself is covered by queue-db-encryption.test.ts against a fake disk).
+jest.mock('./src/queue/queue-db-files-native', () => {
+  // One Node database stands for the file: the "new connection" of a transaction reaches the same data.
+  let current: Promise<object> | null = null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const openOnce = (): Promise<object> => (current = require('./src/queue/test-support/node-sqlite-db').openNodeSqliteDb() as Promise<object>);
+  return { nativeQueueDbFiles: {
+    state: async () => 'missing',
+    exists: () => false,
+    move: async () => undefined,
+    remove: async () => undefined,
+    open: async () => Object.assign(await openOnce(), { closeAsync: async () => undefined }),
+    openNewConnection: async () => Object.assign(Object.create(await (current ?? openOnce())), { closeAsync: async () => undefined }),
+    path: (name: string) => `/test/${name}`,
+  } };
+});
+jest.mock('expo-crypto', () => ({
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  getRandomBytesAsync: async (n: number) => new Uint8Array(require('crypto').randomBytes(n)),
+}));
 jest.mock('expo-sqlite', () => ({
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   openDatabaseAsync: async () => require('./src/queue/test-support/node-sqlite-db').openNodeSqliteDb(),
@@ -89,3 +115,12 @@ jest.mock('react-native-android-widget', () => ({
   TextWidget: 'TextWidget',
   IconWidget: 'IconWidget',
 }));
+
+/**
+ * Reanimated 4 runs worklets on the UI runtime, which Jest does not have. The library's own mock
+ * evaluates `useAnimatedStyle` once at render and keeps shared values as plain `{ value }` boxes.
+ */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('react-native-worklets', () => require('react-native-worklets/lib/module/mock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));

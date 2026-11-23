@@ -19,6 +19,8 @@ export function createStreamSttHarness() {
     micStops: 0,
     ends: 0,
     closes: 0,
+    /** `stt_idle` pauses sent (voice activity detection). */
+    idles: 0,
   };
   const control = {
     micError: null as Error | null,
@@ -59,6 +61,7 @@ export function createStreamSttHarness() {
       events = e;
     },
     send: (pcm) => void log.sent.push(new Int16Array(pcm)),
+    idle: () => void (log.idles += 1),
     end: async () => {
       log.ends += 1;
       if (control.finalOnEnd) events?.onFinal(control.finalOnEnd);

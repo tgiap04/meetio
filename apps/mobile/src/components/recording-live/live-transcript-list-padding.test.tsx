@@ -1,5 +1,6 @@
 import TestRenderer, { act } from 'react-test-renderer';
-import { FlatList, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { LIVE_LIST_BOTTOM_PADDING, LiveTranscriptList } from './live-transcript-list';
 
 let mockBottomInset = 0;
@@ -16,7 +17,7 @@ function contentPaddingBottom(): number {
     renderer = TestRenderer.create(<LiveTranscriptList lines={[{ seq: 1, text: 'a very long line', startedAtMs: 0, endedAtMs: 1, gapBeforeMs: null }]} partial={null} />);
   });
   mounted.push(renderer);
-  const style = StyleSheet.flatten(renderer.root.findByType(FlatList).props.contentContainerStyle);
+  const style = StyleSheet.flatten(renderer.root.findByType(FlashList).props.contentContainerStyle);
   return style.paddingBottom as number;
 }
 
@@ -38,7 +39,7 @@ describe('LiveTranscriptList bottom spacing', () => {
       renderer = TestRenderer.create(<LiveTranscriptList lines={[]} partial={null} />);
     });
     mounted.push(renderer);
-    const style = StyleSheet.flatten(renderer.root.findByType(FlatList).props.contentContainerStyle);
-    expect(style).toMatchObject({ padding: 16, gap: 12 });
+    const style = StyleSheet.flatten(renderer.root.findByType(FlashList).props.contentContainerStyle);
+    expect(style).toMatchObject({ padding: 16 });
   });
 });

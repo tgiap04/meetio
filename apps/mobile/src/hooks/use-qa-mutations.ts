@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AskGlobalRequest, AskMeetingRequest, AskResponse } from '@meetio/shared';
 import {
   askGlobalQuestion,
+  askGlobalQuestionStream,
   askMeetingQuestion,
+  askMeetingQuestionStream,
   deleteGlobalQaHistory,
   deleteMeetingQaHistory,
 } from '../api/qa';
@@ -17,10 +19,26 @@ import { globalQaHistoryQueryKey, meetingQaHistoryQueryKey } from './use-qa-hist
  * the next fetch (post-confirmation, via `useQaThread.deleteHistory`) sees it
  * genuinely empty.
  */
+interface AskVariables<TBody> {
+  body: TBody;
+  onText?: (answerSoFar: string) => void;
+}
+
+/** An ask mutation as `useQaThread` drives it: with `onText` the answer streams in, without it arrives whole. */
+function asAskMutation<TBody>(mutation: { mutateAsync(v: AskVariables<TBody>): Promise<AskResponse>; isPending: boolean }) {
+  return {
+    mutateAsync: (body: TBody, onText?: (answerSoFar: string) => void) => mutation.mutateAsync({ body, onText }),
+    isPending: mutation.isPending,
+  };
+}
+
 export function useAskMeetingQuestionMutation(meetingId: string) {
-  return useMutation({
-    mutationFn: (body: AskMeetingRequest): Promise<AskResponse> => askMeetingQuestion(meetingId, body),
-  });
+  return asAskMutation(
+    useMutation({
+      mutationFn: ({ body, onText }: AskVariables<AskMeetingRequest>): Promise<AskResponse> =>
+        onText ? askMeetingQuestionStream(meetingId, body, onText) : askMeetingQuestion(meetingId, body),
+    }),
+  );
 }
 
 export function useDeleteMeetingQaHistoryMutation(meetingId: string) {
@@ -32,9 +50,12 @@ export function useDeleteMeetingQaHistoryMutation(meetingId: string) {
 }
 
 export function useAskGlobalQuestionMutation() {
-  return useMutation({
-    mutationFn: (body: AskGlobalRequest): Promise<AskResponse> => askGlobalQuestion(body),
-  });
+  return asAskMutation(
+    useMutation({
+      mutationFn: ({ body, onText }: AskVariables<AskGlobalRequest>): Promise<AskResponse> =>
+        onText ? askGlobalQuestionStream(body, onText) : askGlobalQuestion(body),
+    }),
+  );
 }
 
 export function useDeleteGlobalQaHistoryMutation() {

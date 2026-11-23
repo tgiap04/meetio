@@ -1,3 +1,4 @@
+import type { VoiceActivityDetector } from './voice-activity-detector';
 import type { Scheduler } from './restart-loop';
 
 /**
@@ -42,6 +43,8 @@ export interface StreamChannel {
   /** Connects, authenticates and starts a server-side stream. Rejects with `StreamStartError`. */
   open(params: { language: string; meetingId?: string }, events: StreamChannelEvents): Promise<void>;
   send(pcm: ArrayBuffer): void;
+  /** The speaker paused and audio is held back until speech resumes: the server settles the words so far. */
+  idle(): void;
   /** Ends the stream; resolves once the server flushed the last words. Rejects on timeout or a dead link. */
   end(): Promise<void>;
   close(): void;
@@ -63,6 +66,10 @@ export interface ServerStreamSttDeps {
   maxBacklogMs?: number;
   /** Minimum time between `onVolume` events. Default 150 ms. */
   meterIntervalMs?: number;
+  /** Voice activity detection, one detector per recording: pauses are not sent. Absent = every sample is sent. */
+  vad?: () => VoiceActivityDetector;
+  /** Audio sent ahead of each detected speech start, so its first syllable is not cut. Default 300 ms. */
+  preRollMs?: number;
   now: () => number;
 }
 

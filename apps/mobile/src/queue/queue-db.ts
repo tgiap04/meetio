@@ -1,4 +1,6 @@
-import { openDatabaseAsync } from 'expo-sqlite';
+import { getOrCreateQueueDbKey } from './queue-db-key';
+import { openEncryptedQueueDb, type QueueDbNotice } from './queue-db-encryption';
+import { nativeQueueDbFiles } from './queue-db-files-native';
 
 /**
  * The on-disk transcript queue (Phase 08, US-14/15). RAM dies with the app; every finalised segment
@@ -7,9 +9,12 @@ import { openDatabaseAsync } from 'expo-sqlite';
  * `SqlDb` is the slice of expo-sqlite's `SQLiteDatabase` the queue uses — tests run the same SQL on
  * Node's built-in `node:sqlite` through an adapter, so the queries are exercised for real.
  *
+ * At rest it is encrypted with SQLCipher (queue-db-encryption.ts); the 256-bit key lives in the
+ * Keychain / Keystore on this device only (queue-db-key.ts).
+ *
  * Backup: Android excludes app data via `allowBackup: false` (app.config.ts). iOS keeps expo-sqlite
- * databases under Documents, which iCloud backs up, and exposes no way to exclude a file — the
- * exposure is bounded to segments not yet acknowledged, which are deleted as soon as they sync.
+ * databases under Documents, which iCloud backs up, and exposes no way to exclude a file — what a
+ * backup holds is the encrypted file, unreadable without this phone's key.
  */
 export type SqlParam = string | number | null;
 
@@ -52,6 +57,11 @@ CREATE TABLE IF NOT EXISTS pending_segments (
   gap_before_ms INTEGER,
   PRIMARY KEY (meeting_id, seq)
 );
+CREATE TABLE IF NOT EXISTS query_cache (
+  owner_id TEXT PRIMARY KEY NOT NULL,
+  body TEXT NOT NULL,
+  saved_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS pending_translations (
   meeting_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
@@ -81,13 +91,27 @@ UPDATE local_meetings SET recognition_mode = 'on_device';`);
 }
 
 let opening: Promise<SqlDb> | null = null;
+let notice: QueueDbNotice = null;
 
-/** One connection for the whole app (WAL + a single writer — no "database is locked"). */
+/** What opening the queue had to do that the user should hear about (set once `openQueueDb` resolved). */
+export const getQueueDbNotice = (): QueueDbNotice => notice;
+
+/**
+ * One shared connection for the app (WAL); exclusive transactions run on a second, keyed connection and both
+ * wait on locks (busy_timeout, queue-db-encryption.ts). A failed open
+ * (the keychain could not give the key) is not cached: the next call tries again.
+ */
 export function openQueueDb(): Promise<SqlDb> {
-  opening ??= openDatabaseAsync('meetio-queue.db').then(async (db) => {
-    await db.execAsync(QUEUE_SCHEMA);
-    await migrateQueueSchema(db as unknown as SqlDb);
-    return db as unknown as SqlDb;
+  opening ??= (async () => {
+    const { key } = await getOrCreateQueueDbKey();
+    const opened = await openEncryptedQueueDb(nativeQueueDbFiles, key, Date.now);
+    notice = opened.notice;
+    await opened.db.execAsync(QUEUE_SCHEMA);
+    await migrateQueueSchema(opened.db);
+    return opened.db as SqlDb;
+  })().catch((error: unknown) => {
+    opening = null;
+    throw error;
   });
   return opening;
 }

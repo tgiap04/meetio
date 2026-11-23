@@ -2,6 +2,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { AxiosError } from 'axios';
 import type { QaMessage } from '@meetio/shared';
 import { useQaThread, type QaHistoryPageState } from './use-qa-thread';
+import { ApiStreamError } from '../api/api-stream-error';
 
 function message(id: string, role: 'user' | 'assistant' = 'user'): QaMessage {
   return {
@@ -66,6 +67,50 @@ describe('useQaThread', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     latest = undefined;
+  });
+
+  it('shows the answer on the pending turn as it streams in, then the confirmed pair', async () => {
+    let onText!: (t: string) => void;
+    let finish!: (r: unknown) => void;
+    const askMutation = {
+      mutateAsync: jest.fn((_req: unknown, cb: (t: string) => void) => {
+        onText = cb;
+        return new Promise((resolve) => (finish = resolve));
+      }),
+      isPending: false,
+    };
+    render(history(), askMutation, { mutateAsync: jest.fn(), isPending: false });
+    act(() => latest.send({ question: 'q' }, 'q'));
+    act(() => onText('Ngân sách'));
+    expect(latest.pending).toEqual({ question: 'q', status: 'sending', streamedText: 'Ngân sách' });
+    act(() => onText('Ngân sách tăng'));
+    expect(latest.pending.streamedText).toBe('Ngân sách tăng');
+    await act(async () => finish({ question: message('q1'), answer: message('a1', 'assistant') }));
+    expect(latest.pending).toBeNull();
+    expect(latest.items.map((m: QaMessage) => m.id)).toEqual(['q1', 'a1']);
+  });
+
+  it('streamed text arriving after the turn failed does not bring it back to "sending"', async () => {
+    let onText!: (t: string) => void;
+    const askMutation = {
+      mutateAsync: jest.fn((_req: unknown, cb: (t: string) => void) => {
+        onText = cb;
+        return Promise.reject(new ApiStreamError('AI_SERVICE_UNAVAILABLE', 'AI tạm lỗi'));
+      }),
+      isPending: false,
+    };
+    render(history(), askMutation, { mutateAsync: jest.fn(), isPending: false });
+    await act(async () => latest.send({ question: 'q' }, 'q'));
+    act(() => onText('muộn'));
+    expect(latest.pending).toEqual({ question: 'q', status: 'error', errorMessage: 'AI tạm lỗi' });
+  });
+
+  it('MEETING_NOT_READY from the streaming endpoint blocks the thread like the plain one', async () => {
+    const askMutation = { mutateAsync: jest.fn(async () => Promise.reject(new ApiStreamError('MEETING_NOT_READY', 'chưa xong', 409))), isPending: false };
+    render(history(), askMutation, { mutateAsync: jest.fn(), isPending: false });
+    await act(async () => latest.send({ question: 'q' }, 'q'));
+    expect(latest.meetingNotReady).toBe(true);
+    expect(latest.pending).toBeNull();
   });
 
   it('starts with the history items and nothing pending', () => {
@@ -182,7 +227,7 @@ describe('useQaThread', () => {
       await Promise.resolve();
     });
 
-    expect(mutateAsync).toHaveBeenLastCalledWith({ question: 'x', entity_id: 'e1' });
+    expect(mutateAsync).toHaveBeenLastCalledWith({ question: 'x', entity_id: 'e1' }, expect.any(Function));
     expect(latest.pending).toBeNull();
   });
 

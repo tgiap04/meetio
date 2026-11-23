@@ -1,9 +1,24 @@
 import TestRenderer, { act } from 'react-test-renderer';
-import { Text, FlatList, type NativeScrollEvent } from 'react-native';
+import { Text, type NativeScrollEvent } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import type { LiveLine } from '../../recording/recording.store';
 import { LiveTranscriptList, isNearBottom } from './live-transcript-list';
 
-// Unmount every renderer after its test: a mounted FlatList keeps scheduling updates into the next test.
+// The real FlashList renders; only the imperative `scrollToEnd` (async, timer-driven inside FlashList)
+// is replaced so a test can see whether the list asked to follow.
+const mockScrollToEnd = jest.fn();
+jest.mock('@shopify/flash-list', () => {
+  const actual = jest.requireActual('@shopify/flash-list');
+  const React = jest.requireActual('react');
+  const FlashList = React.forwardRef((props: object, ref: unknown) => {
+    React.useImperativeHandle(ref, () => ({ scrollToEnd: mockScrollToEnd }));
+    return React.createElement(actual.FlashList, props);
+  });
+  return { ...actual, FlashList };
+});
+beforeEach(() => mockScrollToEnd.mockClear());
+
+// Unmount every renderer after its test: a mounted list keeps scheduling updates into the next test.
 const mounted: TestRenderer.ReactTestRenderer[] = [];
 afterEach(() => act(() => mounted.splice(0).forEach((r) => r.unmount())));
 
@@ -104,7 +119,7 @@ describe('LiveTranscriptList', () => {
     it('follows newest line by default', () => {
       const lines = [makeLine(1), makeLine(2)];
       const renderer = renderList({ lines });
-      const list = renderer.root.findByType(FlatList);
+      const list = renderer.root.findByType(FlashList);
       expect(list).toBeDefined();
     });
 
@@ -113,7 +128,7 @@ describe('LiveTranscriptList', () => {
       act(() => {
         renderer.update(<LiveTranscriptList lines={[makeLine(1), makeLine(2)]} partial={null} />);
       });
-      const list = renderer.root.findByType(FlatList);
+      const list = renderer.root.findByType(FlashList);
       expect(list).toBeDefined();
     });
   });
@@ -130,7 +145,7 @@ describe('LiveTranscriptList', () => {
       const renderer = renderList({ lines: [makeLine(1)] });
 
       // Simulate user scrolling up (away from bottom)
-      const list = renderer.root.findByType(FlatList);
+      const list = renderer.root.findByType(FlashList);
       act(() => {
         list.props.onScrollBeginDrag();
         list.props.onScrollEndDrag({
@@ -156,7 +171,7 @@ describe('LiveTranscriptList', () => {
       const renderer = renderList({ lines: [makeLine(1)] });
 
       // Scroll up
-      const list = renderer.root.findByType(FlatList);
+      const list = renderer.root.findByType(FlashList);
       act(() => {
         list.props.onScrollBeginDrag();
         list.props.onScrollEndDrag({
@@ -188,7 +203,7 @@ describe('LiveTranscriptList', () => {
       const renderer = renderList({ lines: [makeLine(1), makeLine(2)] });
 
       // Scroll to bottom
-      const list = renderer.root.findByType(FlatList);
+      const list = renderer.root.findByType(FlashList);
       act(() => {
         list.props.onMomentumScrollEnd({
           nativeEvent: {
@@ -258,9 +273,10 @@ describe('LiveTranscriptList', () => {
       act(() => {
         r = TestRenderer.create(<LiveTranscriptList lines={[line(1)]} partial={null} />);
       });
-      const scrollToEnd = jest.spyOn(r.root.findByType(FlatList).instance as FlatList<LiveLine>, 'scrollToEnd').mockImplementation(() => undefined);
+      mounted.push(r);
+      const scrollToEnd = mockScrollToEnd;
 
-      const list = () => r.root.findByType(FlatList);
+      const list = () => r.root.findByType(FlashList);
       act(() => {
         list().props.onScrollBeginDrag();
         list().props.onScrollEndDrag(scrolledTo(200)); // reading far above the end
@@ -286,8 +302,8 @@ describe('LiveTranscriptList', () => {
         r = TestRenderer.create(<LiveTranscriptList lines={[line(1)]} partial={null} />);
       });
       mounted.push(r);
-      const list = () => r.root.findByType(FlatList);
-      const scrollToEnd = jest.spyOn(list().instance as FlatList<LiveLine>, 'scrollToEnd').mockImplementation(() => undefined);
+      const list = () => r.root.findByType(FlashList);
+      const scrollToEnd = mockScrollToEnd;
 
       act(() => list().props.onContentSizeChange(0, 900)); // e.g. a translation made line 1 taller
       expect(scrollToEnd).toHaveBeenCalledTimes(1);
@@ -303,8 +319,8 @@ describe('LiveTranscriptList', () => {
         r = TestRenderer.create(<LiveTranscriptList lines={[line(1)]} partial={null} />);
       });
       mounted.push(r);
-      const list = () => r.root.findByType(FlatList);
-      const scrollToEnd = jest.spyOn(list().instance as FlatList<LiveLine>, 'scrollToEnd').mockImplementation(() => undefined);
+      const list = () => r.root.findByType(FlashList);
+      const scrollToEnd = mockScrollToEnd;
       const atEnd = { nativeEvent: { contentOffset: { x: 0, y: 1600 }, contentSize: { width: 0, height: 2000 }, layoutMeasurement: { width: 0, height: 400 }, velocity: { x: 0, y: 0 } } };
 
       act(() => {
@@ -323,8 +339,8 @@ describe('LiveTranscriptList', () => {
         r = TestRenderer.create(<LiveTranscriptList lines={[line(1)]} partial="đang" />);
       });
       mounted.push(r);
-      const list = () => r.root.findByType(FlatList);
-      const scrollToEnd = jest.spyOn(list().instance as FlatList<LiveLine>, 'scrollToEnd').mockImplementation(() => undefined);
+      const list = () => r.root.findByType(FlashList);
+      const scrollToEnd = mockScrollToEnd;
 
       act(() => r.update(<LiveTranscriptList lines={[line(1)]} partial="đang nói tiếp" />));
       act(() => list().props.onContentSizeChange(0, 900));
@@ -340,8 +356,8 @@ describe('LiveTranscriptList', () => {
         r = TestRenderer.create(<LiveTranscriptList lines={[line(1)]} partial={null} />);
       });
       mounted.push(r);
-      const list = () => r.root.findByType(FlatList);
-      const scrollToEnd = jest.spyOn(list().instance as FlatList<LiveLine>, 'scrollToEnd').mockImplementation(() => undefined);
+      const list = () => r.root.findByType(FlashList);
+      const scrollToEnd = mockScrollToEnd;
 
       act(() => list().props.onMomentumScrollEnd(scrolledTo(200))); // programmatic momentum, no drag
       act(() => r.update(<LiveTranscriptList lines={[line(1), line(2)]} partial={null} />));

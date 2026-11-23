@@ -19,20 +19,22 @@ export function createPcmConverter(): PcmConverter {
     if (sampleRate === STT_STREAM_SAMPLE_RATE) return mono;
 
     const ratio = sampleRate / STT_STREAM_SAMPLE_RATE;
-    const out: number[] = [];
+    // Sized for the most outputs this buffer can yield; written in place, then trimmed by a view (no copy).
+    const out = new Int16Array(Math.max(0, Math.ceil((mono.length - pos) / ratio)));
+    let n = 0;
     // Linear interpolation between the two input samples around each output position.
     while (pos < mono.length) {
       const i = Math.floor(pos);
       if (i + 1 >= mono.length) break; // the right neighbour is in the next buffer
       const a = i < 0 ? last : mono[i];
-      out.push(Math.round(a + (mono[i + 1] - a) * (pos - i)));
+      out[n++] = Math.round(a + (mono[i + 1] - a) * (pos - i));
       pos += ratio;
     }
     if (mono.length > 0) {
       pos -= mono.length;
       last = mono[mono.length - 1];
     }
-    return Int16Array.from(out);
+    return out.subarray(0, n);
   };
 }
 
