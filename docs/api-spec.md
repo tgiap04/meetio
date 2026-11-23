@@ -483,6 +483,35 @@ ghi vào lịch sử:
 (`false` nếu đoạn trích đã không còn tồn tại — transcript bị sửa và cắt lại từ sau khi câu trả lời này
 được lưu; tính lại mỗi lần đọc, không lưu cứng).
 
+### Hỏi đáp — dạng luồng (SSE)
+
+**`POST /meetings/:id/qa/stream`** và **`POST /qa/stream`** nhận đúng nội dung yêu cầu và chịu đúng các
+kiểm tra, giới hạn (30 câu/giờ chung với hai endpoint thường) như `POST /meetings/:id/qa` / `POST /qa`,
+nhưng trả câu trả lời **trong lúc nó được viết** dưới dạng Server-Sent Events (`text/event-stream`). Mọi
+lời từ chối xảy ra *trước* khi trả lời (`MEETING_NOT_FOUND`, `MEETING_NOT_READY`, `NOT_FOUND` của
+`entity_id`, `VALIDATION_ERROR`, 401, 429 do throttle) vẫn là phản hồi HTTP lỗi thường với khuôn lỗi chung.
+
+| Sự kiện | `data` (JSON) | Ý nghĩa |
+|---|---|---|
+| `delta` | `{text}` | Phần chữ mới nối vào câu trả lời đang viết |
+| `reset` | `{}` | Bỏ phần đã hiện — model trả sai định dạng và đang được hỏi lại (tối đa 3 lần) |
+| `done` | `AskResponse` | Cặp tin nhắn đã lưu, y hệt endpoint thường; luồng kết thúc |
+| `error` | `{code, message}` | Lỗi sau khi đã bắt đầu trả lời (`QUOTA_EXCEEDED`, `AI_SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`); luồng kết thúc, không lưu gì |
+
+Ghép mọi `delta` sau `reset` cuối cùng đúng bằng `answer.content` của `done`. Client ngắt kết nối giữa chừng
+thì việc sinh câu trả lời dừng và **không lưu** câu hỏi lẫn câu trả lời. Phản hồi đặt `Cache-Control:
+no-cache, no-transform` và `X-Accel-Buffering: no` để proxy không gom luồng lại.
+
+### Dữ liệu cá nhân trước khi gửi Gemini
+
+Mọi văn bản gửi tới Gemini (đoạn transcript, câu hỏi, câu tìm kiếm, tên thực thể đem nhúng) đi qua
+`GeminiClient`, nơi số điện thoại Việt Nam, email, số căn cước 12 số, số thẻ (qua kiểm Luhn) và số tài khoản
+có từ khóa đứng trước ("số tài khoản", "STK"…) — kể cả số đọc thành chữ ("không chín một…") — được thay bằng
+mã giữ chỗ dạng `[PHONE_3F2A9C1D]`. Mã là HMAC theo chủ sở hữu và giá trị đã chuẩn hóa, nên cùng một số luôn là
+cùng một mã của người đó (vector của đoạn và của câu tìm kiếm vẫn khớp nhau). Câu trả lời / tóm tắt của model
+được thay mã về giá trị gốc trước khi lưu và trả về. Biến môi trường: `PII_TOKEN_SECRET` (không đặt thì dẫn
+xuất từ `JWT_ACCESS_SECRET`; đổi khóa thì phải reindex), `PII_REDACTION_ENABLED=false` để tắt (chỉ dùng khi đo).
+
 ### Hỏi đáp — lịch sử
 
 **`GET /meetings/:id/qa`** và **`GET /qa`** — tham số:

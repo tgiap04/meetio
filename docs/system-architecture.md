@@ -1,6 +1,6 @@
 # Meetio — Kiến trúc hệ thống
 
-**Cập nhật:** 2026-09-27  
+**Cập nhật:** 2026-11-23  
 **Liên quan:** [User Stories](../user_stories.md) · [Mô hình dữ liệu](data-model.md) · [Đặc tả API](api-spec.md) ·
 [Đối chiếu NFR](nfr-verification.md) · [Chính sách quyền riêng tư](privacy-policy.md)
 
@@ -647,6 +647,48 @@ Hạn mức theo người dùng ở [NFR-07](../user_stories.md#4-yêu-cầu-phi
 - **Payload push luôn chung chung**: chỉ id cuộc họp hoặc số lượng cuộc họp, không bao giờ tiêu đề
   hay nội dung — payload đi qua máy chủ Expo/Apple/Google nên không được mang dữ liệu cá nhân
   (NFR-01).
+- **Mã hóa khi lưu trên điện thoại** (`src/queue/queue-db-encryption.ts`): hàng đợi SQLite chạy
+  SQLCipher (`expo-sqlite` với `useSQLCipher`). Khóa 256 bit sinh bằng `expo-crypto`, nằm trong
+  Keychain/Keystore ở mức `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` — đọc được khi màn hình khóa (ghi âm nền
+  vẫn chạy) và không đi theo bản sao lưu sang máy khác (`queue-db-key.ts`). Cơ sở dữ liệu dạng rõ của bản
+  cũ được chuyển sang dạng mã hóa bằng `sqlcipher_export`, kiểm số dòng từng bảng rồi mới hoán đổi file;
+  app chết giữa chừng thì lần mở sau làm nốt hoặc hoàn tác. Khóa không mở được cơ sở dữ liệu thì file cũ
+  được **để riêng** (`meetio-queue.unreadable-<ts>.db`), không xóa, và Home báo cho người dùng. Cache đọc
+  offline (TanStack Query, `query-cache-persister.ts`) nằm trong cùng cơ sở dữ liệu, một dòng cho mỗi người
+  dùng, hạn 7 ngày, xóa khi đăng xuất.
+- **Mã hóa khi lưu phía máy chủ** dựa vào mã hóa đĩa của hạ tầng (dịch vụ Postgres có sẵn
+  encryption-at-rest, hoặc LUKS khi tự vận hành) và bản sao lưu mã hóa. **Không** mã hóa cột transcript:
+  làm vậy hỏng tìm kiếm không dấu (trigram + unaccent) và pgvector. Chưa triển khai production — là điều
+  kiện triển khai, cùng TLS (NFR-03).
+- **Che dữ liệu cá nhân trước khi gửi Gemini** (`src/ai/pii/`): `GeminiClient` thay số điện thoại, email,
+  số căn cước, số thẻ (Luhn) và số tài khoản (có từ khóa) bằng mã giữ chỗ HMAC theo chủ sở hữu ở **mọi**
+  lượt `generateText`/`embed`, và trả giá trị gốc vào câu trả lời trước khi lưu. Không che được: tên người,
+  địa chỉ, và âm thanh của chế độ nhận diện máy chủ. Chi tiết: [API §6](api-spec.md#dữ-liệu-cá-nhân-trước-khi-gửi-gemini).
+
+---
+
+## 7b. Hiệu năng và điện năng trên điện thoại (Phase 01–04, 23/11/2026)
+
+- **Màn ghi âm không render lại theo mức âm thanh** (`recording-live.tsx`): mức âm cập nhật mỗi 150 ms đi
+  thẳng vào shared value của Reanimated; mỗi thanh sóng âm tự tính chiều cao trên luồng UI
+  (`waveform.tsx`) — React không đụng tới màn hình vì nó. Đồng hồ ghi chỉ render lại thanh trạng thái;
+  mỗi dòng transcript là một component `memo` (`live-transcript-line.tsx`), dòng mới hay bản dịch mới chỉ
+  render đúng dòng đó (test đếm render ở `recording-live-screen.test.tsx`).
+- **FlashList v2** (`@shopify/flash-list` 2.3.3, JS thuần) cho transcript live, transcript cuộc họp và Thư
+  viện: tái sử dụng ô thay vì mount mới, `getItemType` tách dòng có bản dịch.
+- **Ring buffer PCM cấp phát sẵn** (`pcm-ring-buffer.ts`) cho bộ đệm uplink của chế độ máy chủ: 4 giây =
+  128 KB cấp một lần, ghi/đọc chỉ dời chỉ số; mỗi khung gửi đi là một buffer riêng (socket.io còn có thể giữ
+  khung trước trong hàng chờ ghi).
+- **VAD cho chế độ nhận diện máy chủ** (`voice-activity-detector.ts`, `server-stream-stt-voice-gate.ts`):
+  năng lượng theo cửa sổ 30 ms, ngưỡng nổi trên một mức nhiễu nền bám theo đáy và chỉ dâng chậm
+  (3 dB/giây), cần 3 cửa sổ to liên tiếp để bắt đầu, hangover 800 ms để kết thúc. Bắt đầu nói thì gửi trước
+  300 ms âm thanh giữ trong ring buffer pre-roll; ngừng nói thì gửi nốt phần đệm rồi phát `stt_idle` để
+  Gemini chốt câu. Khoảng lặng không rời máy và không tính usage. Chế độ trên máy không dùng được VAD riêng
+  (micro do bộ nhận diện của hệ điều hành giữ); chế độ đoạn 10 giây (dự phòng) chưa có VAD.
+  **Tạm tắt mặc định**, bật bằng `EXPO_PUBLIC_STT_VAD=on`, cho tới khi ngưỡng được hiệu chỉnh trên máy thật:
+  người nói nhỏ hoặc ở xa dưới ngưỡng sẽ mất chữ, tệ hơn nhiều so với tốn thêm băng thông.
+- **Hỏi đáp dạng luồng** qua SSE (`expo/fetch` đọc thân phản hồi theo luồng, `src/api/qa-stream.ts`); máy không
+  đọc được luồng thì đọc cả thân lúc cuối — cùng kết quả, không gửi lại câu hỏi.
 
 ---
 

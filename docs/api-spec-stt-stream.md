@@ -19,6 +19,7 @@ Hằng số và kiểu dùng chung ở `packages/shared/src/stt/stt-stream.types
 |---------|---------|---------|
 | `stt_start` | `{language, meeting_id?}` | `language` = `vi-VN` \| `en-US`; `meeting_id` (UUID) chỉ để gán `usage_records`, không phải cuộc họp của mình thì bị bỏ qua lặng lẽ. Ack `{ok:true}` hoặc `{ok:false,error:{code,message}}` |
 | `stt_audio` | khung nhị phân | PCM16 little-endian, **16 kHz, mono** (`audio/pcm;rate=16000`). App gom 100–200 ms (3,2–6,4 KB; mobile mặc định 150 ms). Không có ack |
+| `stt_idle` | — | Người nói đã ngừng (VAD trên điện thoại): app ngừng gửi âm thanh cho tới khi có tiếng nói lại. Máy chủ gửi `audioStreamEnd` cho phiên Live để Gemini chốt phần đã nghe; khung `stt_audio` kế tiếp tiếp tục đúng phiên đó. Không có ack; chưa `stt_start` thì bỏ qua |
 | `stt_stop` | — | Ack `{ok:true}` sau khi những chữ cuối đã được đẩy xuống (chờ có giới hạn `STT_LIVE_FLUSH_MS`); chưa `stt_start` thì ack `STREAM_NOT_STARTED` |
 
 ## Server → Client
@@ -84,8 +85,10 @@ production bằng mặc định, các biến `STT_LIVE_*` chủ yếu để test
 
 ## Ghi usage và quyền riêng tư
 
-Thời gian Live được ghi vào `usage_records` với `operation = 'stt-live'`: mỗi phút một dòng và một dòng
-cho phần dư lúc kết thúc, `input_tokens` = giây × 32 (Gemini tính âm thanh 32 token/giây), `output_tokens`
-= 0, `model` = model Live. Âm thanh chỉ nằm trong RAM (bộ đệm vòng, tối đa vài giây) và **không ghi đĩa,
+**Lượng âm thanh máy chủ thực nhận** (không phải thời gian mở luồng) được ghi vào `usage_records` với
+`operation = 'stt-live'`: mỗi phút một dòng khi đã đủ ít nhất 1 giây âm thanh (phần lẻ dưới 1 giây cộng
+dồn sang dòng sau), và một dòng cho toàn bộ phần còn lại lúc kết thúc; `input_tokens` = giây âm thanh × 32
+(Gemini tính âm thanh 32 token/giây), `output_tokens` = 0, `model` = model Live. Khoảng lặng mà app giữ lại
+nhờ VAD (`stt_idle`) không tốn gì. (Trước 23/11/2026 tính theo thời gian mở luồng.) Âm thanh chỉ nằm trong RAM (bộ đệm vòng, tối đa vài giây) và **không ghi đĩa,
 không ghi log**; chữ nhận được cũng không vào log ([NFR-02](../user_stories.md#4-yêu-cầu-phi-chức-năng-nfr),
 [NFR-04](../user_stories.md#4-yêu-cầu-phi-chức-năng-nfr)).

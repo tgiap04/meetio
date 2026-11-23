@@ -1,6 +1,6 @@
 # Đối chiếu 13 yêu cầu phi chức năng (NFR)
 
-Cập nhật: 05/10/2026 · Nguồn yêu cầu: [user_stories.md §4](../user_stories.md#4-yêu-cầu-phi-chức-năng-nfr)
+Cập nhật: 23/11/2026 · Nguồn yêu cầu: [user_stories.md §4](../user_stories.md#4-yêu-cầu-phi-chức-năng-nfr)
 
 Mỗi dòng ghi **cách đo** và **kết quả đo thật** — không phải mong muốn. "Tự động" = chạy trong bộ test (CI hỏng thì gãy
 build). "Kiểm thật" = script chạy với khóa Gemini thật (`graph:check`, `qa:check`), số liệu trong
@@ -22,6 +22,19 @@ bằng `yarn workspace @meetio/api ops:metrics`.
 | 11 | Log có cấu trúc cho từng bước pipeline: meeting_id, thời lượng, token, kết quả | Dòng `pipeline_step` (meeting_id, bước, lần thử, duration_ms, outcome) + `http_request` (request_id, route, status, duration_ms, user_id), kiểm trong `privacy.e2e`; token theo thao tác trong `usage_records` (`ops:metrics`) | Đạt | ✅ Tự động |
 | 12 | Tiếng Việt: tìm kiếm không dấu, hiển thị dấu đúng | Tìm thư viện không dấu (trigram + unaccent, test Phase 10); tìm thực thể không dấu và phân biệt dấu khi câu có dấu (test Phase 13/15); font hệ thống đủ dấu (Phase 10) | Đạt trên test; hiển thị trên máy thật chưa kiểm | ✅ Tự động · ⏳ máy thật |
 | 13 | Android 8.0+, iOS 16.4+ (sửa từ iOS 15 ngày 27/09/2026) | Đọc cấu hình build của bộ phụ thuộc | Android: React Native 0.86 yêu cầu API 24 (7.0) → đạt. iOS: `expo-modules-core` (Expo SDK 57) yêu cầu iOS 16.4 → khớp yêu cầu mới | ✅ Cấu hình · ⏳ chạy trên máy thật |
+
+## Đợt tối ưu 23/11/2026 (plan `261123-1906-performance-network-security-optimization`)
+
+Mã và test đã có; **số đo trên máy thật chưa có** — bảng trước/sau sẽ nằm ở
+`plans/261123-1906-performance-network-security-optimization/evidence/`, số nền lấy từ commit `851ada3`.
+
+| NFR | Thay đổi | Kiểm bằng |
+|---|---|---|
+| 01 | Văn bản gửi Gemini đã che số điện thoại, email, số căn cước, số thẻ, số tài khoản; chính sách mục 3 nêu rõ phạm vi và giới hạn | e2e `privacy.e2e` quét mọi request tới Gemini giả (pipeline, hỏi đáp, tìm kiếm): không còn giá trị mẫu; tóm tắt và câu trả lời lưu đúng giá trị gốc; 5 đột biến đều bị bắt |
+| 02 | Chế độ máy chủ: VAD giữ khoảng lặng lại trên máy — ít âm thanh rời máy hơn | test `server-stream-stt-engine-vad`, e2e `stt-stream.e2e` (`stt_idle`) · ⏳ % âm thanh không gửi, đo trên máy |
+| 05 | Hỏi đáp dạng luồng (SSE): chữ hiện trong lúc model viết | e2e `qa-stream.e2e` (delta ghép đúng câu trả lời; ngắt giữa chừng không lưu) · ⏳ thời gian tới chữ đầu tiên trên máy |
+| 07 | `stt-live` tính theo **âm thanh thực nhận**, không theo thời gian mở luồng | `stt-stream.spec` (một phút lặng không tốn; phần lẻ cộng dồn; dòng cuối lấy phần dư) |
+| 09 | Hàng đợi trên máy mã hóa SQLCipher; chuyển từ DB rõ không mất dòng kể cả khi app chết giữa chừng | `queue-db-encryption.test` (8 test, 5 đột biến) · ⏳ nâng cấp từ bản cũ trên máy thật, đọc thử file DB |
 
 ## Việc còn mở theo NFR
 
