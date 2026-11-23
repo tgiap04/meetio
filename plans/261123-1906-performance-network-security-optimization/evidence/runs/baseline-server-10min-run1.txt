@@ -1,0 +1,43 @@
+label: baseline-server-10min
+device: Xiaomi 24129RT7CC, Android 16
+duration_s: 626
+net_rx_bytes: 0
+net_tx_bytes: 0
+gemini_stt_live_seconds: 424.6562500000000000
+--- gfxinfo
+Total frames rendered: 18456
+Janky frames: 2844 (15.41%)
+Janky frames (legacy): 7136 (38.66%)
+50th percentile: 7ms
+90th percentile: 14ms
+95th percentile: 16ms
+99th percentile: 27ms
+Number Slow UI thread: 2826
+Number Frame deadline missed: 2844
+Number Frame deadline missed (legacy): 3053
+--- meminfo
+  Native Heap   112339   112272        8       37   114824   170064   117010    48434
+           Java Heap:    62572                         104636
+         Native Heap:   112272                         114824
+            Graphics:    42479                          42479
+           TOTAL PSS:   362278            TOTAL RSS:   546427       TOTAL SWAP PSS:       81
+--- cpu
+  36% 18550/com.tobi_04.meetio: 26% user + 9.8% kernel / faults: 30881 minor 4 major
+--- battery (estimated, since reset)
+  Estimated battery capacity: 6550 mAh
+  Last learned battery capacity: 5822 mAh
+  Min learned battery capacity: 5822 mAh
+  Max learned battery capacity: 5822 mAh
+  Estimated power use (mAh):
+    Capacity: 6550, Computed drain: 75.0, actual drain: 75.0
+  UID u0a251: 46.7 bg: 12.3
+  UID u0a122: 14.6 bg: 14.6
+  UID u0a295: 0.180 bg: 0.180
+  UID u0a228: 0.166 bg: 0.000160 (768ms) cached: 0.166 (10m 27s 84ms)
+--- notes
+INVALID for network/Gemini comparison: the Live stream ran 22:00:03–22:06:08 (8 stt-live rows, 424.7 s audio billed),
+then the client fell back to 10 s chunk mode (13 /stt/transcribe calls, 22:06:29–22:09:47). The server logged no
+reason (SttStream.fail had no log line — added afterwards). net bytes read 0 because the netstats parser did not
+match Android 16's format (fixed afterwards); cumulative since install at stop: rx 2693854 B, tx 15491575 B.
+gfxinfo / meminfo / cpu / battery cover the full 10 min and stay usable as a reference.
+Logcat showed the recording screen rendering at ~10–14 fps (BufferQueueProducer queueBuffer fps).

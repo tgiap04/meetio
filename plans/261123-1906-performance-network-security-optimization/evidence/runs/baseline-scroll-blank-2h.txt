@@ -1,0 +1,4 @@
+label: baseline-scroll-blank-2h
+samples: 80 (40 flings down + 40 up, capture 0.12s after each)
+blank_captures (content < 3% of list area): 0 (0.0%)
+content_ratio median: 0.052  min: 0.047  p10: 0.048

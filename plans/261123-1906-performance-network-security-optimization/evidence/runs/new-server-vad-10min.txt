@@ -1,0 +1,36 @@
+label: new-server-vad-10min
+device: Xiaomi 24129RT7CC, Android 16
+duration_s: 613
+net_rx_bytes: 404961
+net_tx_bytes: 8855316
+gemini_stt_live_seconds: 248.3437500000000000
+--- gfxinfo
+Total frames rendered: 23854
+Janky frames: 3200 (13.41%)
+Janky frames (legacy): 14232 (59.66%)
+50th percentile: 13ms
+90th percentile: 26ms
+95th percentile: 27ms
+99th percentile: 29ms
+Number Slow UI thread: 3167
+Number Frame deadline missed: 3200
+Number Frame deadline missed (legacy): 3177
+--- meminfo
+  Native Heap   101572   101512        4       33   104048   134780    88687    41286
+           Java Heap:    28932                         107928
+         Native Heap:   101512                         104048
+            Graphics:    40175                          40175
+           TOTAL PSS:   365133            TOTAL RSS:   547775       TOTAL SWAP PSS:       78
+--- cpu
+  44% 22370/com.tobi_04.meetio: 30% user + 14% kernel / faults: 19624 minor
+--- battery (estimated, since reset)
+  Estimated battery capacity: 6550 mAh
+  Last learned battery capacity: 5822 mAh
+  Min learned battery capacity: 5822 mAh
+  Max learned battery capacity: 5822 mAh
+  Estimated power use (mAh):
+    Capacity: 6550, Computed drain: 13.0, actual drain: 13.0
+  UID u0a251: 40.2 bg: 6.54
+  UID u0a228: 0.217 bg: 0.00862 (364ms) cached: 0.208 (9m 49s 389ms)
+  UID u0a295: 0.174 bg: 0.174
+  UID u0a325: 0.171 bg: 0.171

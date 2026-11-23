@@ -1,0 +1,20 @@
+label: new-scroll-2h
+flings: 40 down + 40 up, 60 ms each, 0.4 s apart; duration_s: 56
+--- gfxinfo
+Total frames rendered: 13166
+Janky frames: 1 (0.01%)
+Janky frames (legacy): 838 (6.36%)
+50th percentile: 8ms
+90th percentile: 9ms
+95th percentile: 10ms
+99th percentile: 10ms
+Number Slow UI thread: 0
+Number Slow bitmap uploads: 0
+Number Frame deadline missed: 1
+Number Frame deadline missed (legacy): 0
+--- meminfo
+  Native Heap   113612   113552        4       33   116088   155032   109627    40132
+           Java Heap:    51424                          92136
+         Native Heap:   113552                         116088
+            Graphics:    48491                          48491
+           TOTAL PSS:   372468            TOTAL RSS:   556899       TOTAL SWAP PSS:       51
