@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { GeminiClient } from '../ai/gemini.client.js';
 import { AiServiceUnavailableError } from '../ai/ai-errors.js';
 import { renderContext, type ContextPassage } from './context-builder.js';
+import { extractPartialAnswer } from './answer-text-extractor.js';
 
 export interface HistoryTurn {
   role: 'user' | 'assistant';
@@ -56,13 +57,20 @@ export class AnswerGenerator {
     history: HistoryTurn[];
     passages: ContextPassage[];
     signal: AbortSignal;
+    /**
+     * Streams the answer: called with the answer text so far each time it grows. `attempt` starts at 1
+     * and goes up when a malformed reply is retried — the text then starts over.
+     */
+    onAnswer?: (answerSoFar: string, attempt: number) => void;
   }): Promise<GeneratedAnswer> {
     const conversation = input.history.length
       ? `Earlier conversation:\n${input.history.map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`).join('\n')}\n\n`
       : '';
     const prompt = `${renderContext(input.passages)}\n\n${conversation}Question: ${input.question}`;
+    // Each time the shown text starts over — a new attempt, or the transport retrying mid-stream — this goes up.
+    let run = 0;
     for (let attempt = 1; attempt <= ANSWER_ATTEMPTS; attempt++) {
-      const res = await this.gemini.generateText({
+      const request = {
         userId: input.userId,
         meetingId: input.meetingId,
         operation: 'qa',
@@ -70,7 +78,20 @@ export class AnswerGenerator {
         prompt,
         responseSchema: ANSWER_RESPONSE_SCHEMA,
         signal: input.signal,
-      });
+      };
+      const onAnswer = input.onAnswer;
+      let shown = '';
+      run += 1;
+      const res = onAnswer
+        ? await this.gemini.generateTextStream(request, (raw) => {
+            const answer = extractPartialAnswer(raw);
+            if (!answer.startsWith(shown)) {
+              run += 1;
+              shown = '';
+            }
+            if (answer.length > shown.length) onAnswer((shown = answer), run);
+          })
+        : await this.gemini.generateText(request);
       const parsed = parseAnswer(res.text, input.passages);
       if (parsed) return { ...parsed, tokens: res.inputTokens + res.outputTokens };
       // Ids only — never the question, the passages or the model's text (NFR-04).

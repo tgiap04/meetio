@@ -58,14 +58,13 @@ maybeDescribe('streaming speech recognition (e2e, compiled server + fake Gemini 
     const session = live().sessions[before];
     expect(session.setup.inputAudioTranscription).toMatchObject({ languageCodes: ['vi-VN'], mode: 'VERBATIM' });
 
-    for (let i = 0; i < 5; i++) client.audio(3200);
-    await until(() => session.audioBytes === 16_000);
+    for (let i = 0; i < 10; i++) client.audio(3200); // one second of audio
+    await until(() => session.audioBytes === 32_000);
     session.interim('xin ch');
     session.final(SECRET_TEXT);
     await client.waitFor((e) => e.event === 'stt_partial' && e.text === 'xin ch');
     await client.waitFor((e) => e.event === 'stt_final' && e.text === SECRET_TEXT);
 
-    await new Promise((r) => setTimeout(r, 1300)); // long enough for the usage meter to bill a second
     live().finalOnEnd = 'câu chốt cuối';
     session.interim('câu chốt');
     expect(await client.stop()).toEqual({ ok: true });
@@ -73,12 +72,27 @@ maybeDescribe('streaming speech recognition (e2e, compiled server + fake Gemini 
     expect(session.audioStreamEnded).toBe(true);
     await until(() => session.closed);
 
-    // The stream's time was recorded as stt-live usage, attributed to the user, at the audio token rate.
+    // The audio received was recorded as stt-live usage, attributed to the user, at the audio token rate.
     await new Promise((r) => setTimeout(r, 200)); // the final remainder row is written just after the ack
     const { rows } = await e2e.db.query("SELECT input_tokens, output_tokens, model FROM usage_records WHERE user_id = $1 AND operation = 'stt-live'", [user.id]);
     expect(rows.length).toBeGreaterThanOrEqual(1);
     expect(rows[0]).toMatchObject({ output_tokens: 0, model: 'gemini-3.5-transcribe-live' });
     expect(rows[0].input_tokens).toBeGreaterThanOrEqual(32);
+  });
+
+  it('a pause (stt_idle) makes Gemini settle the words so far; audio after it goes on in the same session', async () => {
+    const client = await connect();
+    const before = live().sessions.length;
+    expect(await client.start({ language: 'vi-VN' })).toEqual({ ok: true });
+    const session = live().sessions[before];
+    for (let i = 0; i < 4; i++) client.audio(3200);
+    await until(() => session.audioBytes === 12_800);
+    client.idle();
+    await until(() => session.audioStreamEnded);
+    client.audio(3200);
+    await until(() => session.audioBytes === 16_000);
+    expect(live().sessions.length).toBe(before + 1);
+    expect(await client.stop()).toEqual({ ok: true });
   });
 
   it('closes the Live session when the client disconnects', async () => {

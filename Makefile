@@ -81,6 +81,8 @@ env: ## Sinh .env gốc (không ghi đè) + apps/mobile/.env (luôn sinh lại t
 			'REDIS_URL=redis://localhost:6379' \
 			"JWT_ACCESS_SECRET=$$(openssl rand -hex 32)" \
 			"JWT_REFRESH_SECRET=$$(openssl rand -hex 32)" \
+			'# Khóa tạo placeholder khi che dữ liệu cá nhân trước khi gửi Gemini. Đổi khóa thì phải reindex.' \
+			"PII_TOKEN_SECRET=$$(openssl rand -hex 32)" \
 			'# Khóa thật, tự điền. Để trống thì pipeline AI (Phase 11+) không chạy được.' \
 			'GEMINI_API_KEY=' \
 			'CORS_ORIGIN=http://localhost:8081' \

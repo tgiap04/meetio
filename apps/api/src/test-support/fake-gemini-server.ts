@@ -19,6 +19,8 @@ const textsOf = (body: { contents?: { parts?: { text?: string }[] }[]; requests?
  */
 export class FakeGeminiServer {
   readonly calls: GeminiCall[] = [];
+  /** Every request body exactly as received — what Gemini would see (the PII redaction e2e scans it). */
+  readonly requestBodies: string[] = [];
   readonly rateLimited = new Set<string>();
   /** When set, every generateContent call fails with HTTP 400 and this message (a provider error echoing data back). */
   failGenerate: string | null = null;
@@ -40,6 +42,11 @@ export class FakeGeminiServer {
   };
   /** Answer to a speech-to-text call (a generateContent whose parts carry inlineData); defaults to a fixed transcript. */
   transcribe: (audio: { mimeType: string; data: string }, prompt: string) => string = () => 'xin chào các bạn';
+  /** `streamGenerateContent`: the answer goes out in this many pieces, this far apart (SSE, as Gemini streams). */
+  streamPieces = 3;
+  streamDelayMs = 0;
+  /** Every generateContent answer waits this long — holds a pipeline in `processing` for tests that need it there. */
+  generateDelayMs = 0;
   /** The Live (WebSocket) side of the fake, for streaming speech-to-text. */
   readonly live = new FakeGeminiLive();
   private server!: Server;
@@ -53,8 +60,10 @@ export class FakeGeminiServer {
         const key = String(req.headers['x-goog-api-key'] ?? '');
         const match = /\/models\/([^:]+):(\w+)/.exec(req.url ?? '');
         const model = match?.[1] ?? '';
+        const streaming = match?.[2] === 'streamGenerateContent';
         const method = (['batchEmbedContents', 'countTokens', 'generateContent'].includes(match?.[2] ?? '') ? match![2] : 'other') as GeminiCall['method'];
         this.calls.push({ key, method, model });
+        this.requestBodies.push(raw);
         const send = (status: number, body: unknown) => {
           res.writeHead(status, { 'content-type': 'application/json' });
           res.end(JSON.stringify(body));
@@ -92,13 +101,33 @@ export class FakeGeminiServer {
             : system.includes("answer questions about the user's own meetings")
               ? this.answer(prompt)
               : this.generate(prompt);
-          send(200, { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } });
+          const answer = () =>
+            streaming
+              ? void this.streamText(res, text)
+              : send(200, { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } });
+          if (this.generateDelayMs > 0) setTimeout(answer, this.generateDelayMs);
+          else answer();
         }
       });
     });
     this.live.attach(this.server);
     await new Promise<void>((resolve) => this.server.listen(0, resolve));
     this.baseUrl = `http://localhost:${(this.server.address() as { port: number }).port}`;
+  }
+
+  /** Writes `text` as Gemini's SSE stream: a few partial responses, usage on the last. */
+  private async streamText(res: import('node:http').ServerResponse, text: string): Promise<void> {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const size = Math.ceil(text.length / this.streamPieces) || 1;
+    for (let at = 0; at < text.length || at === 0; at += size) {
+      if (res.destroyed) return;
+      const last = at + size >= text.length;
+      const chunk = { candidates: [{ content: { role: 'model', parts: [{ text: text.slice(at, at + size) }] } }], ...(last ? { usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } } : {}) };
+      res.write(`data: ${JSON.stringify(chunk)}\r\n\r\n`);
+      if (!last && this.streamDelayMs > 0) await new Promise((r) => setTimeout(r, this.streamDelayMs));
+      if (last) break;
+    }
+    res.end();
   }
 
   stop(): Promise<void> {

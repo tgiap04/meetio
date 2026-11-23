@@ -90,6 +90,12 @@ export class SttStreamGateway implements OnGatewayInit, OnGatewayDisconnect {
     stream.push(frame);
   }
 
+  /** The speaker paused; ignored without a stream (a stray pause costs nothing and needs no reply). */
+  @SubscribeMessage(SttStreamClientEvent.IDLE)
+  idle(@ConnectedSocket() socket: MeetingSocket): void {
+    this.streams.get(socket.id)?.idle();
+  }
+
   /** Acked once the last words have been flushed (or the bounded wait passed). */
   @SubscribeMessage(SttStreamClientEvent.STOP)
   async stop(@ConnectedSocket() socket: MeetingSocket): Promise<SttStreamAck> {

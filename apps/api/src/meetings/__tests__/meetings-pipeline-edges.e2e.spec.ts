@@ -80,15 +80,22 @@ maybeDescribe('pipeline control edge cases (e2e)', () => {
     await e2e.http('POST', `/meetings/${id}/segments/bulk`, owner.token, {
       segments: [seg(1)],
     });
-    await e2e.http('POST', `/meetings/${id}/end`, owner.token, { last_seq: 1 });
-    await waitUntil(
-      async () => (await e2e.db.query('SELECT status FROM meetings WHERE id = $1', [id])).rows[0],
-      (m) => m.status === 'processing',
-    );
+    // A one-segment pipeline on the fake Gemini can finish between two polls: hold it in `processing`
+    // (the model "thinks" for 3 s) so the reindex really meets a meeting being processed.
+    e2e.gemini.generateDelayMs = 3000;
+    try {
+      await e2e.http('POST', `/meetings/${id}/end`, owner.token, { last_seq: 1 });
+      await waitUntil(
+        async () => (await e2e.db.query('SELECT status FROM meetings WHERE id = $1', [id])).rows[0],
+        (m) => m.status === 'processing',
+      );
 
-    const res = await e2e.http('POST', `/meetings/${id}/reindex`, owner.token, { scope: 'full' });
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('INVALID_STATE_TRANSITION');
+      const res = await e2e.http('POST', `/meetings/${id}/reindex`, owner.token, { scope: 'full' });
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('INVALID_STATE_TRANSITION');
+    } finally {
+      e2e.gemini.generateDelayMs = 0;
+    }
   });
 
   it('PATCH segment on a queued meeting succeeds', async () => {

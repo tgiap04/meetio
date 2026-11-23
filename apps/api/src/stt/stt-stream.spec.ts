@@ -71,15 +71,69 @@ describe('SttStream', () => {
     expect(t.log).toEqual([`!${SttStreamErrorCode.RATE_LIMITED}`]);
   });
 
+  /** Streams `ms` of real-time audio as 250 ms frames (8000 bytes of 16 kHz PCM16). */
+  async function speak(stream: SttStream, ms: number) {
+    for (let at = 0; at < ms; at += 250) {
+      stream.push(frame(8000));
+      await jest.advanceTimersByTimeAsync(250);
+    }
+  }
+
   it('records stt-live usage per interval and for the remainder, with the audio token rate', async () => {
     const t = streamSetup();
     await t.stream.start();
-    await jest.advanceTimersByTimeAsync(60_000);
+    await speak(t.stream, 60_000);
     expect(t.rows).toEqual([{ userId: U1, meetingId: M1, operation: 'stt-live', model: 'fake-live', inputTokens: 1920, outputTokens: 0 }]);
-    await jest.advanceTimersByTimeAsync(10_000);
+    await speak(t.stream, 10_000);
     await t.stream.stop();
     await jest.advanceTimersByTimeAsync(0);
     expect(t.rows.at(-1)).toMatchObject({ operation: 'stt-live', inputTokens: 320 });
+  });
+
+  it('bills the audio received, not the time the stream is open — a silent minute (VAD held the audio back) costs nothing', async () => {
+    const t = streamSetup();
+    await t.stream.start();
+    await speak(t.stream, 15_000);
+    t.stream.idle();
+    await jest.advanceTimersByTimeAsync(45_000); // the minute's usage tick
+    expect(t.rows).toEqual([expect.objectContaining({ operation: 'stt-live', inputTokens: 480 })]);
+    await jest.advanceTimersByTimeAsync(60_000); // a whole silent minute
+    expect(t.rows).toHaveLength(1);
+    await t.stream.stop();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(t.rows).toHaveLength(1);
+  });
+
+  it('carries less than a second of audio over to the next row instead of losing or rounding it up', async () => {
+    const t = streamSetup();
+    await t.stream.start();
+    t.stream.push(frame(8000)); // 250 ms
+    t.stream.push(frame(8000)); // 500 ms
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(t.rows).toHaveLength(0);
+    await speak(t.stream, 750); // 1250 ms in all
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(t.rows).toEqual([expect.objectContaining({ inputTokens: 40 })]); // 1.25 s × 32
+    t.stream.close();
+  });
+
+  it('the last row at the end bills the sub-second remainder too', async () => {
+    const t = streamSetup();
+    await t.stream.start();
+    t.stream.push(frame(8000)); // 250 ms
+    await t.stream.stop();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(t.rows).toEqual([expect.objectContaining({ inputTokens: 8 })]); // 0.25 s × 32
+  });
+
+  it('idle passes the pause on to the Live session; ignored once the stream has ended', async () => {
+    const t = streamSetup();
+    await t.stream.start();
+    t.stream.push(frame(3200));
+    t.stream.idle();
+    expect(t.opener.legs[0].ended).toBe(true);
+    t.stream.close();
+    expect(() => t.stream.idle()).not.toThrow();
   });
 
   it('stops the stream with QUOTA_EXCEEDED when the budget runs out mid-stream', async () => {

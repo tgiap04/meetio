@@ -31,6 +31,10 @@ export class SttStreamTestClient {
     this.socket.emit('stt_audio', typeof bytes === 'number' ? Buffer.alloc(bytes, 1) : bytes);
   }
 
+  idle(): void {
+    this.socket.emit('stt_idle');
+  }
+
   stop(): Promise<SttStreamAck> {
     return this.socket.timeout(10_000).emitWithAck('stt_stop');
   }

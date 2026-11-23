@@ -36,6 +36,29 @@ describe('SttLiveSession', () => {
     t.session.dispose();
   });
 
+  it('idle tells Gemini the speaker paused (it settles the last words) and later audio goes on in the same session', async () => {
+    const t = setup();
+    await t.session.start();
+    t.session.push(pcm(3200));
+    t.opener.finalOnEnd = 'hết câu';
+    t.session.idle();
+    expect(t.opener.legs[0].ended).toBe(true);
+    expect(t.events).toEqual(['f:hết câu']);
+    t.session.push(pcm(3200, 2));
+    expect(t.opener.legs).toHaveLength(1);
+    expect(t.opener.legs[0].sent).toHaveLength(2);
+    expect(t.opener.legs[0].closed).toBe(false);
+    t.session.dispose();
+  });
+
+  it('idle is a no-op once stopping or disposed', async () => {
+    const t = setup();
+    await t.session.start();
+    t.session.dispose();
+    t.session.idle();
+    expect(t.opener.legs[0].ended).toBe(false);
+  });
+
   it('start rejects when no live session can be opened', async () => {
     const t = setup();
     t.opener.failOpen = new Error('down');

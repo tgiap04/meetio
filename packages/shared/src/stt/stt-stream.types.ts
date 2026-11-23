@@ -10,6 +10,8 @@ export const SttStreamClientEvent = {
   START: 'stt_start',
   AUDIO: 'stt_audio',
   STOP: 'stt_stop',
+  /** No payload. The speaker paused (client voice activity detection): Gemini settles the words so far. Audio after it resumes the stream. */
+  IDLE: 'stt_idle',
 } as const;
 
 export const SttStreamServerEvent = {

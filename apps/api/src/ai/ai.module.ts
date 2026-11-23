@@ -7,6 +7,7 @@ import { GeminiCallRunner } from './gemini-call-runner.js';
 import { GeminiLiveClient, type LiveApi } from './gemini-live.js';
 import { GeminiKeyPool, parseApiKeys } from './gemini-key-pool.js';
 import { UsageTracker } from './usage-tracker.js';
+import { piiRedactorFromConfig } from './pii/pii-redactor-from-config.js';
 
 const num = (raw: string | undefined, fallback: number) => (Number(raw) > 0 ? Number(raw) : fallback);
 
@@ -53,7 +54,7 @@ const num = (raw: string | undefined, fallback: number) => (Number(raw) > 0 ? Nu
           textModel: config.get<string>('GEMINI_TEXT_MODEL') || 'gemini-2.5-flash',
           embeddingModel: config.get<string>('GEMINI_EMBEDDING_MODEL') || 'gemini-embedding-001',
           dimensions: 768,
-        });
+        }, piiRedactorFromConfig((name) => config.get<string>(name)));
       },
     },
     {

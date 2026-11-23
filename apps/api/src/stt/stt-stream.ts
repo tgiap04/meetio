@@ -114,8 +114,15 @@ export class SttStream {
     } else if (!this.limiter.allow(frame.length)) {
       this.fail(SttStreamErrorCode.RATE_LIMITED, 'Âm thanh gửi nhanh hơn thời gian thực');
     } else {
+      this.meter.addAudio(frame.length);
       this.session.push(frame);
     }
+  }
+
+  /** `stt_idle`: the client's voice activity detection heard a pause and holds the audio back until speech resumes. */
+  idle(): void {
+    if (this.ended) return;
+    this.session.idle();
   }
 
   /** Graceful end: the last words are flushed to the sink before this resolves. */
@@ -133,6 +140,8 @@ export class SttStream {
   /** Ends the stream and tells the client why. */
   fail(code: SttStreamErrorCode, message: string): void {
     if (this.ended) return;
+    // Code only — the message is user-facing text, and neither audio nor transcript is ever logged (NFR-04).
+    this.logger.warn(`stream ended for user ${this.deps.userId} (${code})`);
     this.finish();
     this.sink.fatal(code, message);
   }

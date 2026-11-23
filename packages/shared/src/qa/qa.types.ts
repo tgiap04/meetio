@@ -60,6 +60,28 @@ export interface AskResponse {
   answer: QaMessage;
 }
 
+/**
+ * `POST /meetings/:id/qa/stream` and `POST /qa/stream` answer with Server-Sent Events, one JSON payload each:
+ * `delta` adds text to the answer being written; `reset` drops what was shown (the model's reply is being
+ * retried); `done` carries the stored pair, exactly what the non-streaming endpoints return; `error`
+ * ends the stream with an API error code. Refusals before answering (not found, not ready, throttled)
+ * are ordinary HTTP errors, not events.
+ */
+export const QaStreamEvent = {
+  DELTA: 'delta',
+  RESET: 'reset',
+  DONE: 'done',
+  ERROR: 'error',
+} as const;
+export type QaStreamEventName = (typeof QaStreamEvent)[keyof typeof QaStreamEvent];
+export interface QaStreamDelta {
+  text: string;
+}
+export interface QaStreamError {
+  code: string;
+  message: string;
+}
+
 /** `GET /meetings/:id/qa` and `GET /qa?before=` — oldest first, the latest `limit` (default 50). */
 export interface QaHistoryResponse {
   items: QaMessage[];

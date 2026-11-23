@@ -1,80 +1,32 @@
 import type { UsageTracker } from './usage-tracker.js';
 import { AiServiceUnavailableError } from './ai-errors.js';
 import type { GeminiCallRunner } from './gemini-call-runner.js';
+import type { PiiRedactor } from './pii/pii-redactor.js';
+import { restoreStreaming } from './pii/pii-stream-restore.js';
+import type {
+  EmbedRequest,
+  EmbedResult,
+  GeminiClientOptions,
+  Attribution,
+  GenAiContents,
+  GenAiModels,
+  GenerateRequest,
+  GenerateResult,
+  TranscribeRequest,
+} from './gemini.types.js';
 
-/** A Gemini content part: plain text, or inline binary data (audio) as base64. */
-export type GenAiPart = { text?: string } | { inlineData: { mimeType: string; data: string } };
-export type GenAiContents = string | Array<{ role?: string; parts: GenAiPart[] }>;
-
-/** The slice of `@google/genai`'s `ai.models` this client uses — injectable so tests need no network. */
-export interface GenAiModels {
-  generateContent(params: {
-    model: string;
-    contents: GenAiContents;
-    config?: { systemInstruction?: string; responseMimeType?: string; responseSchema?: Record<string, unknown>; abortSignal?: AbortSignal };
-  }): Promise<{ text?: string; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } }>;
-  embedContent(params: {
-    model: string;
-    contents: string[];
-    config?: { outputDimensionality?: number; taskType?: string; abortSignal?: AbortSignal };
-  }): Promise<{ embeddings?: { values?: number[] }[] }>;
-  countTokens(params: { model: string; contents: string; config?: { abortSignal?: AbortSignal } }): Promise<{ totalTokens?: number }>;
-}
-
-interface Attribution {
-  userId: string;
-  meetingId: string | null;
-  /** Free-form label stored in usage_records, e.g. "summarize", "embed", "search". */
-  operation: string;
-  signal?: AbortSignal;
-}
-
-export interface GenerateRequest extends Attribution {
-  prompt: string;
-  systemInstruction?: string;
-  json?: boolean;
-  /** Gemini structured output: the response must match this OpenAPI-style schema. Implies `json`. */
-  responseSchema?: Record<string, unknown>;
-}
-
-export interface GenerateResult {
-  text: string;
-  inputTokens: number;
-  outputTokens: number;
-}
-
-export interface TranscribeRequest extends Omit<Attribution, 'operation'> {
-  audio: Buffer;
-  mimeType: string;
-  /** BCP-47 tag the speaker is using, e.g. "vi-VN". */
-  language: string;
-}
-
-export type EmbedTaskType = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' | 'SEMANTIC_SIMILARITY';
-
-export interface EmbedRequest extends Attribution {
-  texts: string[];
-  taskType: EmbedTaskType;
-}
-
-export interface EmbedResult {
-  /** One L2-normalised 768-d vector per input text, same order. */
-  vectors: number[][];
-  /** Real token count per input text, from countTokens. */
-  tokenCounts: number[];
-}
-
-export interface GeminiClientOptions {
-  textModel: string;
-  embeddingModel: string;
-  dimensions: number;
-}
+export type * from './gemini.types.js';
 
 /** Transcription prompt: verbatim, nothing but the words (no labels/timestamps), empty when nothing is intelligible. */
 const transcribePrompt = (language: string) =>
   `Transcribe this audio verbatim. The speaker is using the language ${language}. ` +
   'Output only the transcript text: no timestamps, no speaker labels, no quotation marks, no commentary or translation. ' +
   'If there is no intelligible speech, output nothing at all.';
+
+/** Appended to the system instruction when a prompt carries placeholders, so the answer keeps them restorable. */
+const PLACEHOLDER_NOTE =
+  'Some personal data in the input was replaced by placeholders such as [PHONE_1A2B3C4D] or [EMAIL_5E6F7A8B]. ' +
+  'Treat each as the value it stands for and copy it exactly, brackets included, wherever you mention that value.';
 
 const normalise = (v: number[]) => {
   const norm = Math.hypot(...v);
@@ -85,12 +37,17 @@ const normalise = (v: number[]) => {
  * Shared Gemini access for the pipeline and search. Every call: budget check →
  * key-pool runner (rotation, 429 rest, retries, concurrency) → a usage_records
  * row with real token counts. Prompts, texts and responses are never logged (NFR-04).
+ *
+ * With a `redactor`, personal data in every prompt and every text to embed is replaced by per-owner
+ * placeholders before it leaves (pii/pii-redactor.ts), and generated text gets the originals back —
+ * callers store and show real values, Gemini never sees them. Audio (`transcribeAudio`) cannot be redacted.
  */
 export class GeminiClient {
   constructor(
     private readonly runner: GeminiCallRunner<GenAiModels> | null,
     private readonly usage: UsageTracker,
     private readonly options: GeminiClientOptions,
+    private readonly redactor: PiiRedactor | null = null,
   ) {}
 
   isConfigured(): boolean {
@@ -100,22 +57,51 @@ export class GeminiClient {
   async generateText(request: GenerateRequest): Promise<GenerateResult> {
     const runner = this.requireRunner();
     await this.usage.assertWithinBudget(request.userId);
+    const { contents, systemInstruction, mapping } = this.prepare(request);
     const response = await runner.run(request.signal, (models) =>
-      models.generateContent({
-        model: this.options.textModel,
-        contents: request.prompt,
-        config: {
-          systemInstruction: request.systemInstruction,
-          responseMimeType: request.json || request.responseSchema ? 'application/json' : undefined,
-          responseSchema: request.responseSchema,
-          abortSignal: request.signal,
-        },
-      }),
+      models.generateContent({ model: this.options.textModel, contents, config: this.config(request, systemInstruction) }),
     );
+    const text = response.text ?? '';
     const result = {
-      text: response.text ?? '',
+      text: this.redactor && mapping ? this.redactor.restore(text, mapping) : text,
       inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
       outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
+    };
+    await this.record(request, this.options.textModel, result.inputTokens, result.outputTokens);
+    return result;
+  }
+
+  /**
+   * `generateText` as a stream: `onText` gets the whole text received so far after every chunk
+   * (personal data restored, a placeholder still arriving held back), and the full result resolves at
+   * the end. Usage is recorded once the stream has finished.
+   */
+  async generateTextStream(request: GenerateRequest, onText: (textSoFar: string) => void): Promise<GenerateResult> {
+    const runner = this.requireRunner();
+    await this.usage.assertWithinBudget(request.userId);
+    const { contents, systemInstruction, mapping } = this.prepare(request);
+    let raw = '';
+    let usage: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
+    try {
+      await runner.run(request.signal, async (models) => {
+        raw = '';
+        const stream = await models.generateContentStream({ model: this.options.textModel, contents, config: this.config(request, systemInstruction) });
+        for await (const chunk of stream) {
+          raw += chunk.text ?? '';
+          if (chunk.usageMetadata) usage = chunk.usageMetadata;
+          onText(this.redactor && mapping ? restoreStreaming(this.redactor, raw, mapping) : raw);
+        }
+      });
+    } catch (error) {
+      // Gemini reports usage only with the last chunk. Text was generated (and maybe read) all the same:
+      // count it, estimated at ~4 characters per token, so a hang-up is not a way around the budget.
+      if (raw) await this.record(request, this.options.textModel, Math.ceil(contents.length / 4), Math.ceil(raw.length / 4)).catch(() => undefined);
+      throw error;
+    }
+    const result = {
+      text: this.redactor && mapping ? this.redactor.restore(raw, mapping) : raw,
+      inputTokens: usage?.promptTokenCount ?? 0,
+      outputTokens: usage?.candidatesTokenCount ?? 0,
     };
     await this.record(request, this.options.textModel, result.inputTokens, result.outputTokens);
     return result;
@@ -156,10 +142,11 @@ export class GeminiClient {
     if (request.texts.length === 0) return { vectors: [], tokenCounts: [] };
     await this.usage.assertWithinBudget(request.userId);
     const model = this.options.embeddingModel;
+    const texts = this.redactor ? request.texts.map((t) => this.redactor!.redact(t, request.userId).text) : request.texts;
 
     const [tokenCounts, response] = await Promise.all([
       Promise.all(
-        request.texts.map(async (text) => {
+        texts.map(async (text) => {
           const counted = await runner.run(request.signal, (m) => m.countTokens({ model, contents: text, config: { abortSignal: request.signal } }));
           if (typeof counted.totalTokens !== 'number') throw new AiServiceUnavailableError('countTokens không trả về số token');
           return counted.totalTokens;
@@ -168,7 +155,7 @@ export class GeminiClient {
       runner.run(request.signal, (m) =>
         m.embedContent({
           model,
-          contents: request.texts,
+          contents: texts,
           config: { outputDimensionality: this.options.dimensions, taskType: request.taskType, abortSignal: request.signal },
         }),
       ),
@@ -182,6 +169,23 @@ export class GeminiClient {
     }
     // A truncated (768 of 3072) Gemini embedding is not unit-length; cosine search expects it to be.
     return { vectors: vectors.map(normalise), tokenCounts };
+  }
+
+  /** The prompt as Gemini gets it: personal data replaced (when redacting) and the model told to keep placeholders. */
+  private prepare(request: GenerateRequest) {
+    const redacted = this.redactor?.redact(request.prompt, request.userId);
+    const mapping = redacted && redacted.mapping.size > 0 ? redacted.mapping : null;
+    const systemInstruction = mapping ? [request.systemInstruction, PLACEHOLDER_NOTE].filter(Boolean).join('\n') : request.systemInstruction;
+    return { contents: redacted?.text ?? request.prompt, systemInstruction, mapping };
+  }
+
+  private config(request: GenerateRequest, systemInstruction: string | undefined) {
+    return {
+      systemInstruction,
+      responseMimeType: request.json || request.responseSchema ? 'application/json' : undefined,
+      responseSchema: request.responseSchema,
+      abortSignal: request.signal,
+    };
   }
 
   private requireRunner(): GeminiCallRunner<GenAiModels> {

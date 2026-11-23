@@ -55,6 +55,17 @@ export class SttLiveSession {
     }
   }
 
+  /**
+   * The speaker paused and the client stopped sending (voice activity detection): tell Gemini the
+   * audio ended so it settles what it heard instead of waiting for more. The session stays open;
+   * the next frame resumes it.
+   */
+  idle(): void {
+    if (this.disposed || this.stopping) return;
+    const leg = this.active;
+    if (leg && !leg.closed) endAudio(leg);
+  }
+
   /** Ends the audio, waits (bounded) for the last words to settle, then closes everything. */
   async stop(): Promise<void> {
     if (this.disposed) return;

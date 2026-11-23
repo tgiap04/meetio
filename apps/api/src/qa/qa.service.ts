@@ -24,6 +24,17 @@ const isVietnamese = (s: string) => /[ăâđêôơưàáảãạèéẻẽẹì�
  * A date without a time ("2026-09-30", what the app's date filter sends) means that whole day in
  * Vietnam time — `to` includes meetings held on its day. A full timestamp is taken as given.
  */
+/** Streaming and cancellation for one question (the SSE route); absent = answer in one piece. */
+export interface AskOptions {
+  /** The answer text so far, each time it grows; `attempt` goes up when the model's reply is retried (text starts over). */
+  onAnswer?: (answerSoFar: string, attempt: number) => void;
+  /** Aborted when the client goes away: generation stops and nothing is stored. */
+  signal?: AbortSignal;
+}
+
+/** A question checked and scoped, ready to be answered. */
+export type AskRunner = (question: string, options?: AskOptions) => Promise<AskResponse>;
+
 export function dayBound(value: string | undefined, edge: 'start' | 'end'): Date | null {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value);
@@ -48,11 +59,21 @@ export class QaService {
   }
 
   async askMeeting(userId: string, meetingId: string, question: string): Promise<AskResponse> {
-    await this.assertMeetingReady(userId, meetingId);
-    return this.ask({ userId, meetingId, from: null, to: null, entityId: null }, question, null);
+    return (await this.prepareMeetingAsk(userId, meetingId))(question);
   }
 
   async askGlobal(userId: string, question: string, from?: string, to?: string, entityId?: string): Promise<AskResponse> {
+    return (await this.prepareGlobalAsk(userId, from, to, entityId))(question);
+  }
+
+  /** Checks everything that can refuse the question (ownership, readiness) before any answering starts. */
+  async prepareMeetingAsk(userId: string, meetingId: string): Promise<AskRunner> {
+    await this.assertMeetingReady(userId, meetingId);
+    return (question, options) => this.ask({ userId, meetingId, from: null, to: null, entityId: null }, question, null, options);
+  }
+
+  /** Resolves the filters (an unknown entity refuses the question) before any answering starts. */
+  async prepareGlobalAsk(userId: string, from?: string, to?: string, entityId?: string): Promise<AskRunner> {
     let entityName: string | null = null;
     if (entityId) {
       const [e] = (await this.dataSource.query('SELECT canonical_name FROM entities WHERE id = $1 AND user_id = $2 AND merged_into_id IS NULL', [
@@ -64,7 +85,7 @@ export class QaService {
     }
     const filters: QaFilters = { from: from ?? null, to: to ?? null, entity_id: entityId ?? null, entity_name: entityName };
     const scope = { userId, meetingId: null, from: dayBound(from, 'start'), to: dayBound(to, 'end'), entityId: entityId ?? null };
-    return this.ask(scope, question, from || to || entityId ? filters : null);
+    return (question, options) => this.ask(scope, question, from || to || entityId ? filters : null, options);
   }
 
   history(userId: string, meetingId: string | null, before?: string, limit?: number): Promise<QaHistoryResponse> {
@@ -89,17 +110,17 @@ export class QaService {
     }
   }
 
-  private async ask(scope: QaScope, question: string, filters: QaFilters | null): Promise<AskResponse> {
+  private async ask(scope: QaScope, question: string, filters: QaFilters | null, options?: AskOptions): Promise<AskResponse> {
     try {
-      return await this.answerAndStore(scope, question, filters);
+      return await this.answerAndStore(scope, question, filters, options);
     } catch (error) {
       throw aiErrorToHttp(error);
     }
   }
 
-  private async answerAndStore(scope: QaScope, question: string, filters: QaFilters | null): Promise<AskResponse> {
+  private async answerAndStore(scope: QaScope, question: string, filters: QaFilters | null, options?: AskOptions): Promise<AskResponse> {
     const started = Date.now();
-    const signal = new AbortController().signal;
+    const signal = options?.signal ?? new AbortController().signal;
     const recent = (await readThread(this.dataSource, scope.userId, scope.meetingId, { limit: HISTORY_TURNS * 2 })).items;
     const history: HistoryTurn[] = recent.map((m) => ({ role: m.role, content: m.content }));
     const previousQuestion = [...recent].reverse().find((m) => m.role === 'user')?.content;
@@ -110,7 +131,8 @@ export class QaService {
     // No passage close enough and no entity named: nothing to answer from — the model is not asked.
     if (retrieval.bestSimilarity >= this.minSimilarity || retrieval.namedEntities.length > 0) {
       const passages = buildContext(retrieval.chunks);
-      const g = await this.generator.answer({ userId: scope.userId, meetingId: scope.meetingId, question, history, passages, signal });
+      const g = await this.generator.answer({ userId: scope.userId, meetingId: scope.meetingId, question, history, passages, signal, onAnswer: options?.onAnswer });
+      signal.throwIfAborted(); // the client left while the answer was written: store nothing
       answer = {
         notFound: g.notFound,
         text: g.notFound ? g.answer || answer.text : g.answer,

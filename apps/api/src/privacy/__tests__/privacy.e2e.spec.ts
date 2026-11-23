@@ -114,6 +114,51 @@ maybeDescribe('privacy and NFR hardening (e2e, compiled server)', () => {
     );
   });
 
+  it('sends Gemini placeholders instead of personal data — pipeline, Q&A and search — and keeps the real values in what it stores and answers', async () => {
+    const PHONE = '0912 345 678';
+    const EMAIL = 'hanh@kho.vn';
+    const CITIZEN_ID = '001203004567';
+    const line = `Chị Hạnh gửi CCCD ${CITIZEN_ID} cho phòng nhân sự, liên hệ ${PHONE} hoặc ${EMAIL} để nhận lại hồ sơ bản gốc`;
+    const { summarize, answer } = e2e.gemini;
+    // The fakes answer with the placeholder they were given, as a real model would quote the value.
+    e2e.gemini.summarize = (prompt) => {
+      const label = /\[([CP]\d+)\]/.exec(prompt)?.[1] ?? 'C1';
+      const phone = /\[PHONE_[0-9A-F]{8}\]/.exec(prompt)?.[0] ?? 'no-placeholder';
+      return JSON.stringify({ insufficient: false, summary_points: [{ text: `Gọi chị Hạnh: ${phone}`, sources: [label] }], decisions: [], action_items: [] });
+    };
+    e2e.gemini.answer = (prompt) => {
+      const label = /\[(S\d+)\]/.exec(prompt)?.[1];
+      const email = /\[EMAIL_[0-9A-F]{8}\]/.exec(prompt)?.[0] ?? 'no-placeholder';
+      return JSON.stringify({ not_found: false, answer: `Email của chị Hạnh là ${email}`, sources: label ? [label] : [], confidence: 'high' });
+    };
+    const before = e2e.gemini.requestBodies.length;
+    try {
+      const id = (await e2e.http('POST', '/meetings', owner.token, { ...NEW_MEETING, title: 'Hồ sơ nhân sự' })).body.id as string;
+      await e2e.http('POST', `/meetings/${id}/segments/bulk`, owner.token, {
+        // Five lines: enough words (MIN_SUMMARY_WORDS) for the summary step to call the model.
+        segments: [1, 2, 3, 4, 5].map((seq) => ({ seq, text: `${line} lần ${seq}`, started_at_ms: seq * 5000, ended_at_ms: seq * 5000 + 4000 })),
+      });
+      await e2e.http('POST', `/meetings/${id}/end`, owner.token, { last_seq: 5 });
+      await waitFor(async () => (await e2e.http('GET', `/meetings/${id}`, owner.token)).body, (m) => m.status === 'ready');
+      const asked = await e2e.http('POST', `/meetings/${id}/qa`, owner.token, { question: `Chị Hạnh liên hệ ${PHONE} hoặc email nào để nhận lại hồ sơ` });
+      const searched = await e2e.http('GET', `/search?q=${encodeURIComponent('số 0912345678')}`, owner.token);
+      expect(searched.status).toBe(200);
+
+      const sent = e2e.gemini.requestBodies.slice(before).join('\n');
+      for (const secret of [PHONE, '0912345678', EMAIL, CITIZEN_ID]) expect(sent).not.toContain(secret);
+      expect(sent).toMatch(/\[PHONE_[0-9A-F]{8}\]/);
+      expect(sent).toMatch(/\[EMAIL_[0-9A-F]{8}\]/);
+      expect(sent).toMatch(/\[ID_[0-9A-F]{8}\]/);
+
+      const summary = await e2e.http('GET', `/meetings/${id}/summary`, owner.token);
+      expect(summary.body.summary).toContain(`Gọi chị Hạnh: ${PHONE}`);
+      expect(asked.status).toBe(200);
+      expect(asked.body.answer.content).toContain(`Email của chị Hạnh là ${EMAIL}`);
+    } finally {
+      Object.assign(e2e.gemini, { summarize, answer });
+    }
+  });
+
   it('never touches meetings when user has NULL retention_days (keep forever)', async () => {
     const u = await e2e.createUser();
     const id = (await e2e.http('POST', '/meetings', u.token, { ...NEW_MEETING, title: 'Old meeting' })).body.id as string;

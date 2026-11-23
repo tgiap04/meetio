@@ -16,6 +16,14 @@ export function fakeGemini(
       calls.generate++;
       return { text: generate(typeof contents === 'string' ? contents : '', config?.systemInstruction), usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } };
     },
+    // The same answer, as one chunk (the Q&A streaming path).
+    generateContentStream: async ({ contents, config }) => {
+      calls.generate++;
+      const text = generate(typeof contents === 'string' ? contents : '', config?.systemInstruction);
+      return (async function* () {
+        yield { text, usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } };
+      })();
+    },
     countTokens: async ({ contents }) => {
       calls.count++;
       return { totalTokens: contents.split(/\s+/).filter(Boolean).length };
