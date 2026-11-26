@@ -1,0 +1,82 @@
+{
+  "measuredOn": "2026-11-23",
+  "device": "Xiaomi 24129RT7CC, Android 16 (API 36), 16 GB RAM — high-end",
+  "before": "851ada3 + measurement flag (server STT forced), release build",
+  "after": "edf81f9 tree + measurement flag, VAD on (EXPO_PUBLIC_STT_VAD=on), release build",
+  "scenario": "10 min of the same synthetic Vietnamese meeting (macOS voice Linh, 0.4–8 s pauses) from the Mac speaker, phone ~30 cm away, server recognition, quality High, on battery",
+  "sources": [
+    "runs/baseline-server-10min.txt",
+    "runs/new-server-vad-10min.txt",
+    "runs/baseline-scroll-2h.txt",
+    "runs/new-scroll-2h.txt",
+    "runs/baseline-scroll-blank-2h.txt",
+    "runs/new-scroll-blank-2h.txt",
+    "phase-08-before-after.md"
+  ],
+  "recording": {
+    "jankyFramesPct": {
+      "before": 21.81,
+      "after": 13.41
+    },
+    "framesRendered": {
+      "before": 15798,
+      "after": 23854
+    },
+    "frameP90Ms": {
+      "before": 21,
+      "after": 26
+    },
+    "frameP99Ms": {
+      "before": 42,
+      "after": 29
+    },
+    "javaHeapMB": {
+      "before": 65.5,
+      "after": 28.9
+    },
+    "pssMB": {
+      "before": 384.4,
+      "after": 365.1
+    },
+    "cpuPct": {
+      "before": 43,
+      "after": 44
+    },
+    "uploadMB": {
+      "before": 21.1,
+      "after": 8.86
+    },
+    "geminiAudioSeconds": {
+      "before": 599.8,
+      "after": 248.3
+    },
+    "batteryMah": {
+      "before": 40.1,
+      "after": 40.2
+    },
+    "transcriptChars": {
+      "before": 5946,
+      "after": 3076
+    }
+  },
+  "scroll2h": {
+    "jankyFrames": {
+      "before": 0,
+      "after": 1
+    },
+    "blankCaptures": {
+      "before": 0,
+      "after": 0,
+      "of": 80
+    },
+    "pssMB": {
+      "before": 449.6,
+      "after": 372.5
+    }
+  },
+  "qaRealGemini": {
+    "note": "5 questions, same server, real Gemini; answers are 1–2 sentences",
+    "plainWholeAnswerMedianS": 2.36,
+    "streamFirstWordsMedianS": 2.34
+  }
+}

@@ -44,7 +44,8 @@ MOBILE := yarn workspace @meetio/mobile
         psql redis-cli migrate migrate-down seed db-reset reset-hard \
         dev api mobile openapi test check build build-api build-app \
         app-ios app-android app-clean app-doctor app-verify typecheck lint doctor \
-        clean clean-ios clean-android disk lan localhost adb-reverse device-ios device-adr
+        clean clean-ios clean-android disk lan localhost adb-reverse device-ios device-adr \
+        demo demo-fast
 
 # ---------------------------------------------------------------- help -------
 
@@ -364,6 +365,12 @@ disk: ## Xem build native đang chiếm bao nhiêu dung lượng
 
 test: ## Chạy toàn bộ test
 	@yarn test
+
+demo: ## Demo tối ưu hiệu năng / mạng / bảo mật: chạy test + benchmark, in 3 bảng trước/sau (~1 phút, cần Docker)
+	@node scripts/demo/run-optimization-demo.mjs
+
+demo-fast: ## Như demo nhưng bỏ e2e và benchmark API (không cần Docker, ~15 giây)
+	@node scripts/demo/run-optimization-demo.mjs --fast
 
 typecheck: ## Kiểm kiểu
 	@yarn typecheck

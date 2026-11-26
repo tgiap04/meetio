@@ -93,6 +93,7 @@ make mobile      # Expo dev server
 | `make db-reset` | rebuild the schema and reseed — **destroys data**, asks first |
 | `make reset-hard` | drop containers **and volumes**, rebuild — **destroys everything**, asks first |
 | `make check` | build + typecheck + lint + test, the same gate as CI |
+| `make demo` | performance / network / security demo: runs the related tests and benchmarks, prints three before/after tables (~1 min, needs Docker; `make demo-fast` skips e2e and API benchmarks) |
 | `make build-api` | compile the backend to `apps/api/dist` |
 | `make doctor` | check your machine has what it needs |
 
