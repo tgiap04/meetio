@@ -6,10 +6,15 @@ const token = (sub: string, iat = 1) => `x.${Buffer.from(JSON.stringify({ sub, i
 
 function setup(initial: string | null) {
   const store = create<{ accessToken: string | null }>(() => ({ accessToken: initial }));
-  const queryClient = new QueryClient();
+  // gcTime Infinity: the default 5-minute garbage-collection timer would keep Jest alive after the run.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   queryClient.setQueryData(['meetings'], ['A’s meeting']);
   const persister = { cancelPending: jest.fn(), removeClient: jest.fn(async () => undefined) };
-  const stop = clearCacheOnOwnerChange(store, queryClient, persister);
+  const unsubscribe = clearCacheOnOwnerChange(store, queryClient, persister);
+  const stop = () => {
+    unsubscribe();
+    queryClient.clear();
+  };
   return { store, queryClient, persister, stop };
 }
 
