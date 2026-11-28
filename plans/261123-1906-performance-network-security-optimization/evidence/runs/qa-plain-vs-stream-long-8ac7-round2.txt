@@ -1,0 +1,7 @@
+label: qa-plain-vs-stream-long-8ac7-round2
+set: long, questions: 5, meeting 8ac76979-e4c8-433e-beda-16c3520923bf
+answer length (plain), chars:   median 1061  [1282, 1061, 709, 335, 1665]
+plain endpoint, whole answer:   median 11.46s  min 5.65s  max 14.07s  [11.46, 13.04, 9.24, 5.65, 14.07]
+stream endpoint, first words:   median 10.80s  min 5.67s  max 13.15s  [13.15, 5.67, 10.93, 7.09, 10.8]
+stream endpoint, whole answer:  median 11.69s  min 6.78s  max 16.17s  [16.17, 6.78, 11.69, 7.38, 12.78]
+stream: whole - first words:    median 1.11s  min 0.29s  max 3.02s  [3.02, 1.11, 0.77, 0.29, 1.98]

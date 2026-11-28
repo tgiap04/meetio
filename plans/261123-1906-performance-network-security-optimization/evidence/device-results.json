@@ -75,8 +75,22 @@
     }
   },
   "qaRealGemini": {
-    "note": "5 questions, same server, real Gemini; answers are 1–2 sentences",
+    "note": "5 questions, same server, real Gemini, run from the Mac over local HTTP; answers are 1–2 sentences",
     "plainWholeAnswerMedianS": 2.36,
-    "streamFirstWordsMedianS": 2.34
+    "streamFirstWordsMedianS": 2.34,
+    "longAnswers": {
+      "note": "gemini-2.5-flash, meeting with 95 segments, 2 rounds x 5 questions asking for lists/minutes; medians over the 10 answers",
+      "answerChars": 1000,
+      "streamFirstWordsMedianS": 7.83,
+      "streamWholeMedianS": 8.93,
+      "firstToDoneMedianS": 1.1,
+      "firstToDoneMaxS": 3.02,
+      "shareOfWaitBeforeFirstWords": 0.88,
+      "sources": [
+        "runs/qa-plain-vs-stream-long-8ac7.txt",
+        "runs/qa-plain-vs-stream-long-8ac7-round2.txt",
+        "runs/qa-plain-vs-stream-short-8ac7.txt"
+      ]
+    }
   }
 }

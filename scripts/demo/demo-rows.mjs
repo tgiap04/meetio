@@ -62,7 +62,10 @@ export function buildRows({ tests, vad, uplink, qa, batch, pii, device }) {
           ['Hỏi đáp — dung lượng thân phản hồi', `${n(burst.json.bodyBytes, 0)} B`, `${n(burst.sse.bodyBytes, 0)} B (${pct(burst.json.bodyBytes, burst.sse.bodyBytes)})`, compare(burst.json.bodyBytes, burst.sse.bodyBytes), 'SSE thêm các sự kiện delta'],
         ]
       : missing('Hỏi đáp — JSON vs SSE (Gemini giả lập)', qa)),
-    ['Hỏi đáp — Gemini thật: trọn câu (JSON) vs chữ đầu (SSE)', `${n(device.qaRealGemini.plainWholeAnswerMedianS, 2)} s`, `${n(device.qaRealGemini.streamFirstWordsMedianS, 2)} s`, compare(device.qaRealGemini.plainWholeAnswerMedianS, device.qaRealGemini.streamFirstWordsMedianS), `${DEVICE} (câu trả lời ngắn)`],
+    ['Hỏi đáp — Gemini thật: trọn câu (JSON) vs chữ đầu (SSE)', `${n(device.qaRealGemini.plainWholeAnswerMedianS, 2)} s`, `${n(device.qaRealGemini.streamFirstWordsMedianS, 2)} s`, compare(device.qaRealGemini.plainWholeAnswerMedianS, device.qaRealGemini.streamFirstWordsMedianS), 'Gemini thật, 5 câu ngắn'],
+    ...(device.qaRealGemini.longAnswers
+      ? [['Hỏi đáp — Gemini thật, câu ~1.000 ký tự: xong vs chữ đầu (SSE, trải nghiệm)', `${n(device.qaRealGemini.longAnswers.streamWholeMedianS, 2)} s`, `${n(device.qaRealGemini.longAnswers.streamFirstWordsMedianS, 2)} s`, compare(device.qaRealGemini.longAnswers.streamWholeMedianS, device.qaRealGemini.longAnswers.streamFirstWordsMedianS), `Gemini thật, 10 câu; ${n(device.qaRealGemini.longAnswers.shareOfWaitBeforeFirstWords * 100, 0)}% thời gian chờ là trước chữ đầu`]]
+      : []),
     ...(has(batch)
       ? [['Đồng bộ 120 đoạn: đối chứng từng đoạn vs một lô', `${batch.single.requests} request · ${ms(batch.single.ms.median)}`, `${batch.batch.requests} request · ${ms(batch.batch.ms.median)}`, compareRanges(batch.single.ms, batch.batch.ms), `API thật, đọc lại ${batch.batch.stored}/120 đúng thứ tự`]]
       : missing('Đồng bộ 120 đoạn: từng đoạn vs một lô', batch)),
